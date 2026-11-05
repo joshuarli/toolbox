@@ -641,7 +641,41 @@ class EncodingTests(unittest.TestCase):
         assert "--delete cannot be combined with --yes" in result.stderr
         assert src.exists()
 
-    def test_tmp_dir_requires_delete(self) -> None:
+    def test_in_place_cannot_be_combined_with_delete(self) -> None:
+        src = self.copy_fixture(sdr_fixture())
+
+        result = run(
+            [sys.executable, "-m", "tool", "movies", "encode", "--in-place", "--delete", "hq", str(src)], check=False
+        )
+
+        assert result.returncode != 0
+        assert "--delete cannot be combined with --in-place" in result.stderr
+        assert src.exists()
+
+    def test_in_place_cannot_be_combined_with_yes(self) -> None:
+        src = self.copy_fixture(sdr_fixture())
+
+        result = run(
+            [sys.executable, "-m", "tool", "movies", "encode", "--in-place", "--yes", "hq", str(src)], check=False
+        )
+
+        assert result.returncode != 0
+        assert "--in-place cannot be combined with --yes" in result.stderr
+        assert src.exists()
+
+    @needs_videotoolbox
+    def test_in_place_replaces_source_preserving_name(self) -> None:
+        src = self.copy_fixture(sdr_fixture(), "clip.mp4")
+
+        result = self.encode("--in-place", "--progress", "plain", "hq", str(src))
+
+        assert "replaced in place" in result.stdout
+        assert src.exists()
+        assert not src.with_name("clip-encoded-hq.mp4").exists()
+        video = stream(src, "video")
+        assert video["codec_name"] == "hevc"
+
+    def test_tmp_dir_requires_delete_or_in_place(self) -> None:
         src = self.copy_fixture(sdr_fixture())
 
         result = run(
@@ -650,7 +684,7 @@ class EncodingTests(unittest.TestCase):
         )
 
         assert result.returncode != 0
-        assert "--tmp-dir requires --delete" in result.stderr
+        assert "--tmp-dir requires --delete or --in-place" in result.stderr
         assert src.exists()
 
     def test_high_raw_bpp_sd_h264_does_not_score_as_quality_source(self) -> None:

@@ -214,9 +214,15 @@ def _add_encode_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         help="encode to a temporary directory, then delete the source only if the output probes strictly better",
     )
     p.add_argument(
+        "--in-place",
+        dest="in_place",
+        action="store_true",
+        help="encode to a temporary file and replace the source MP4 in place on successful encode, preserving the original path",
+    )
+    p.add_argument(
         "--tmp-dir",
         type=Path,
-        help="scratch directory for --delete temporary encodes; defaults to the system temp directory",
+        help="scratch directory for --delete/--in-place temporary encodes; defaults to the system temp directory",
     )
     p.add_argument(
         "--progress",

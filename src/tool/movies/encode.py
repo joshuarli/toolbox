@@ -1069,6 +1069,7 @@ def prepare_task(
     hdr_policy: str,
     assume_yes: bool,
     no_crop: bool = False,
+    in_place: bool = False,
 ) -> EncodeTask | None:
     if not src.is_file():
         print(f"Skipping non-file: {src}", file=sys.stderr)
@@ -1079,11 +1080,16 @@ def prepare_task(
         return None
 
     PRESETS[preset_name]
-    dst = src.with_name(f"{src.stem}-encoded-{preset_name}.mp4")
-
-    if dst.exists():
-        print(f"Output already exists, skipping: {dst.name}")
-        return None
+    if in_place:
+        if src.suffix.lower() != ".mp4":
+            print(f"Skipping non-mp4 source for --in-place: {src.name}", file=sys.stderr)
+            return None
+        dst = src
+    else:
+        dst = src.with_name(f"{src.stem}-encoded-{preset_name}.mp4")
+        if dst.exists():
+            print(f"Output already exists, skipping: {dst.name}")
+            return None
 
     print(f"Source: {src.name}")
     try:
@@ -1127,10 +1133,13 @@ def encode_task(
     progress_display: ProgressDisplay | None = None,
     label: str | None = None,
     delete_source: bool = False,
+    in_place: bool = False,
     tmp_root: Path | None = None,
 ) -> bool:
     if delete_source:
         return encode_task_delete(task, preset, hdr_policy, progress_display, label, tmp_root)
+    if in_place:
+        return encode_task_in_place(task, preset, hdr_policy, progress_display, label, tmp_root)
 
     cmd = build_cmd(
         task.src,
@@ -1327,6 +1336,117 @@ def encode_task_delete(
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def encode_task_in_place(
+    task: EncodeTask,
+    preset: dict[str, Any],
+    hdr_policy: str,
+    progress_display: ProgressDisplay | None = None,
+    label: str | None = None,
+    tmp_root: Path | None = None,
+) -> bool:
+    preflight_reason = _delete_preflight_reason(task.subtitle_streams)
+    if preflight_reason is not None and preflight_reason:
+        report_failure(
+            task.src,
+            "in-place safety preflight",
+            f"{preflight_reason}; run without --in-place to keep the encoded MP4 alongside the source",
+            progress_display=progress_display,
+            label=label,
+        )
+        return False
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="movies-encode-", dir=tmp_root))
+    tmp_dst = tmp_dir / f"{task.src.stem}.mp4"
+    cleanup_tmp = True
+
+    try:
+        cmd = build_cmd(
+            task.src,
+            tmp_dst,
+            preset,
+            task.info,
+            hdr_policy,
+            task.audio_streams,
+            task.subtitle_streams,
+            task.crop,
+        )
+        if label is not None and label and progress_display:
+            progress_display.start(label)
+        elif label is not None and label:
+            print(f"Start:  {task.src.name}")
+        else:
+            print(f"Output: {task.dst.name}")
+
+        ok, err = run_encode(cmd, task.duration, label, progress_display)
+        if not ok:
+            report_failure(
+                task.src,
+                "ffmpeg encode",
+                "ffmpeg exited with a non-zero status",
+                stderr=err,
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
+
+        sidecars_ok, sidecar_err, sidecar_paths = extract_subtitle_sidecars(task.src, task.dst, task.subtitle_streams)
+        if not sidecars_ok:
+            report_failure(
+                task.src,
+                "subtitle sidecar extraction",
+                "could not extract selected DVD/VobSub subtitles; source kept",
+                stderr=sidecar_err,
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
+
+        src_sz = task.src.stat().st_size
+        dst_sz = tmp_dst.stat().st_size
+        pct = (dst_sz - src_sz) / src_sz * 100
+
+        try:
+            task.src.unlink()
+        except OSError as e:
+            report_failure(
+                task.src,
+                "source replacement",
+                f"could not remove source: {e}",
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
+
+        move_err = _move_file(tmp_dst, task.dst)
+        if move_err is not None:
+            cleanup_tmp = False
+            report_failure(
+                task.src,
+                "final move",
+                f"could not move encoded file to {task.dst}: {move_err}; "
+                f"source was removed; encoded file kept at {tmp_dst}",
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
+
+        done = (
+            f"Done:   {task.src.name}  {fmt_size(src_sz)} -> {fmt_size(dst_sz)}  "
+            f"({'+' if pct >= 0 else ''}{pct:.1f}%)  replaced in place"
+        )
+        if sidecar_paths:
+            names = ", ".join(path.name for path in sidecar_paths)
+            done += f"  subtitles: {names}"
+        if label is not None and label and progress_display:
+            progress_display.finish(label, done)
+        else:
+            print(done)
+        return True
+    finally:
+        if cleanup_tmp:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def live_progress_enabled(mode: str) -> bool:
     if mode == "live":
         return True
@@ -1341,23 +1461,33 @@ def run_tasks(
     hdr_policy: str,
     progress_mode: str,
     delete_source: bool,
+    in_place: bool,
     tmp_root: Path | None,
 ) -> bool:
     progress_display = ProgressDisplay(live_progress_enabled(progress_mode))
     ok = True
     try:
         for task in tasks:
-            ok = encode_task(task, preset, hdr_policy, progress_display, task.src.name, delete_source, tmp_root) and ok
+            ok = (
+                encode_task(task, preset, hdr_policy, progress_display, task.src.name, delete_source, in_place, tmp_root)
+                and ok
+            )
     finally:
         progress_display.close()
     return ok
 
 
 def run_from_args(args: argparse.Namespace) -> None:
-    if args.delete and args.yes:
+    delete = bool(getattr(args, "delete", False))
+    in_place = bool(getattr(args, "in_place", False))
+    if delete and in_place:
+        raise ValueError("--delete cannot be combined with --in-place")
+    if delete and args.yes:
         raise ValueError("--delete cannot be combined with --yes")
-    if args.tmp_dir and not args.delete:
-        raise ValueError("--tmp-dir requires --delete")
+    if in_place and args.yes:
+        raise ValueError("--in-place cannot be combined with --yes")
+    if args.tmp_dir and not (delete or in_place):
+        raise ValueError("--tmp-dir requires --delete or --in-place")
     if args.tmp_dir and not args.tmp_dir.is_dir():
         raise ValueError(f"--tmp-dir is not a directory: {args.tmp_dir}")
 
@@ -1371,7 +1501,7 @@ def run_from_args(args: argparse.Namespace) -> None:
     tasks = [
         task
         for src in sources
-        if (task := prepare_task(args.preset, src, args.hdr_policy, args.yes, no_crop=args.no_crop))
+        if (task := prepare_task(args.preset, src, args.hdr_policy, args.yes, no_crop=args.no_crop, in_place=in_place))
     ]
     if not tasks:
         print("No files to encode.")
@@ -1380,7 +1510,7 @@ def run_from_args(args: argparse.Namespace) -> None:
     file_label = "file" if len(tasks) == 1 else "files"
     print(f"Queue: {len(tasks)} {file_label}")
 
-    if not run_tasks(tasks, preset, args.hdr_policy, args.progress, args.delete, args.tmp_dir):
+    if not run_tasks(tasks, preset, args.hdr_policy, args.progress, delete, in_place, args.tmp_dir):
         sys.exit("One or more encodes failed.")
 
 
@@ -1414,9 +1544,15 @@ def main(argv: list[str] | None = None) -> None:
         help="encode to a temporary directory, then delete the source only if the output probes strictly better",
     )
     parser.add_argument(
+        "--in-place",
+        dest="in_place",
+        action="store_true",
+        help="encode to a temporary file and replace the source MP4 in place on successful encode, preserving the original path",
+    )
+    parser.add_argument(
         "--tmp-dir",
         type=Path,
-        help="scratch directory for --delete temporary encodes; defaults to the system temp directory",
+        help="scratch directory for --delete/--in-place temporary encodes; defaults to the system temp directory",
     )
     parser.add_argument(
         "--progress",

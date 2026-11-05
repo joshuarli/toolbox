@@ -8,7 +8,9 @@ Local conversion commands use `ffmpeg` and `ffprobe`. The implementation is in [
 
 By default, each output is written beside its source as `<stem>-encoded-<preset>.mp4`; an existing output is skipped.
 
-Sources that already score 72 or higher on the local encode-quality check are skipped to avoid generation loss. `--yes` forces those re-encodes. `--delete` encodes through a temporary output and removes the source only when the final output probes strictly better; it cannot be combined with `--yes`.
+Sources that already score 72 or higher on the local encode-quality check are skipped to avoid generation loss. `--yes` forces those re-encodes.
+
+`--delete` encodes through a temporary output and removes the source only when the final output probes strictly better; it writes `<stem>-encoded-<preset>.mp4`. `--in-place` encodes through a temporary file and replaces the source MP4 at its original path on successful encode, preserving the filename; it does not run the `--delete` “strictly better” quality gate. `--delete` and `--in-place` are mutually exclusive and cannot be combined with `--yes`. `--tmp-dir` selects scratch space for `--delete`/`--in-place`.
 
 HDR-tagged sources stop by default. `--hdr-policy retag` writes SDR color tags without changing pixel values, which is suitable only when the pixels are already SDR. `--hdr-policy tonemap` applies an HDR-to-SDR filter. Both policies emit BT.709 output tags.
 
