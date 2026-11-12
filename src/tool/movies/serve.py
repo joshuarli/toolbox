@@ -10,24 +10,26 @@ from pathlib import Path
 from typing import Any, override
 from urllib.parse import parse_qs, quote, urlparse
 
+from tool.movies import search as movie_search
 from tool.movies.paths import data_dir, db_path
 
 PAGE = 80
 FILTER = "enriched_at IS NOT NULL AND title IS NOT NULL AND liked_by >= 100"
+WEB_FILTER = "m.enriched_at IS NOT NULL AND m.title IS NOT NULL AND m.liked_by >= 100"
 DIST_LABELS = ["½", "1", "1½", "2", "2½", "3", "3½", "4", "4½", "5"]
 
 _DB_PATH = db_path()
 _IMG_DIR = data_dir() / "static" / "img"
 _person_index: dict[str, list[dict[str, Any]]] | None = None
-_fts_ready = False
+_person_marker: tuple[int, str | None] | None = None
 
 
 def configure(db: Path, img_dir: Path) -> None:
-    global _DB_PATH, _IMG_DIR, _person_index, _fts_ready
+    global _DB_PATH, _IMG_DIR, _person_index, _person_marker
     _DB_PATH = db
     _IMG_DIR = img_dir
     _person_index = None
-    _fts_ready = False
+    _person_marker = None
 
 
 def _dc(b: bytes) -> str:
@@ -428,33 +430,13 @@ def get_db() -> sqlite3.Connection:
 
 
 def ensure_fts() -> None:
-    global _fts_ready
-    if _fts_ready:
-        return
+    """Reuse the canonical CLI index, checking the dirty marker on our own connection."""
     db = get_db()
-    db.execute("""
-        CREATE VIRTUAL TABLE IF NOT EXISTS movie_fts USING fts5(
-            slug UNINDEXED, title, alt_title, directors_text,
-            tokenize='trigram'
-        )
-    """)
-    movie_count = db.execute(f"SELECT COUNT(*) FROM movie WHERE {FILTER}").fetchone()[0]
-    fts_count = db.execute("SELECT COUNT(*) FROM movie_fts").fetchone()[0]
-    if fts_count != movie_count:
-        print(f"Building FTS index ({movie_count} movies)...", flush=True)
-        db.execute("DELETE FROM movie_fts")
-        rows = db.execute(f"SELECT slug, title, alt_title, directors FROM movie WHERE {FILTER}").fetchall()
-        db.executemany(
-            "INSERT INTO movie_fts(slug, title, alt_title, directors_text) VALUES (?,?,?,?)",
-            [
-                (r["slug"], r["title"] or "", r["alt_title"] or "", " ".join(_name(s) for s in _blob(r["directors"])))
-                for r in rows
-            ],
-        )
+    try:
+        movie_search._ensure_fts(db)
         db.commit()
-        print("FTS index ready.", flush=True)
-    db.close()
-    _fts_ready = True
+    finally:
+        db.close()
 
 
 def _fts_query(q: str) -> str | None:
@@ -462,13 +444,20 @@ def _fts_query(q: str) -> str | None:
     return " ".join(f'"{w.replace(chr(34), "")}"' for w in words) if words else None
 
 
+def _person_freshness(db: sqlite3.Connection) -> tuple[int, str | None]:
+    row = db.execute(f"SELECT COUNT(*), MAX(enriched_at) FROM movie WHERE {FILTER}").fetchone()
+    enriched = row[1]
+    return (int(row[0]), str(enriched) if enriched is not None else None)
+
+
 def build_person_index() -> None:
-    global _person_index
+    global _person_index, _person_marker
     _person_index = defaultdict(list)
     db = get_db()
     rows = db.execute(
-        f'SELECT slug, title, year, rating, poster_local, backdrop_local, directors, "cast", crew FROM movie WHERE {FILTER}'
+        f'SELECT slug, title, year, rating, poster_local, backdrop_local, directors, "cast", crew, enriched_at FROM movie WHERE {FILTER}'
     ).fetchall()
+    _person_marker = (len(rows), str(max((row["enriched_at"] or 0) for row in rows)) if rows else None)
     db.close()
     for row in rows:
         card = _card_data(row)
@@ -485,6 +474,19 @@ def build_person_index() -> None:
         for slug, roles in persons.items():
             _person_index[slug].append({**card, "roles": roles})
     print(f"Person index built: {len(_person_index)} people")
+
+
+def _person_index_get() -> dict[str, list[dict[str, Any]]]:
+    global _person_index, _person_marker
+    if _person_index is not None:
+        db = get_db()
+        marker = _person_freshness(db)
+        db.close()
+        if marker == _person_marker:
+            return _person_index
+    build_person_index()
+    assert _person_index is not None
+    return _person_index
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -526,7 +528,8 @@ class Handler(BaseHTTPRequestHandler):
                 slugs = [
                     r[0]
                     for r in db.execute(
-                        "SELECT slug FROM movie_fts WHERE movie_fts MATCH ? ORDER BY rank LIMIT 200",
+                        f"SELECT movie_fts.slug FROM movie_fts JOIN movie m ON m.slug = movie_fts.slug"
+                        f" WHERE movie_fts MATCH ? AND {WEB_FILTER} ORDER BY rank LIMIT 200",
                         (fq,),
                     ).fetchall()
                 ]
@@ -551,10 +554,8 @@ class Handler(BaseHTTPRequestHandler):
             if not q:
                 self._json([])
                 return
-            if _person_index is None:
-                build_person_index()
-            assert _person_index is not None
-            self._json(_person_index.get(q, []))
+            index = _person_index_get()
+            self._json(index.get(q, []))
         elif path.endswith("/") and len(path) > 1:
             slug = path.strip("/")
             db = get_db()

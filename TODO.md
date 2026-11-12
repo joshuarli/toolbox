@@ -10,15 +10,6 @@ Next: 26
 
 
 
-### TOOL-24 · P2 · Movie web and CLI search compete over one stale FTS index
-
-- **Area:** Data
-- **Where:** `src/tool/movies/serve.py:430`, `src/tool/movies/serve.py:441`, `src/tool/movies/serve.py:519`, `src/tool/movies/serve.py:538`, `src/tool/movies/search.py:169`, `src/tool/movies/search.py:230`
-- **Problem:** The CLI builds movie_fts for all enriched films using dirty triggers, while serve rebuilds the same table for liked_by>=100 using count alone and an in-process _fts_ready flag. A real SQLite probe built two CLI rows, then serve reduced the index to one while the dirty marker stayed clean. Updating that film's title set dirty=1, but the running server and a restarted server both kept the old title because row count was unchanged. Conversely, a CLI rebuild changes server index membership and API search has no corresponding popularity filter. Two owners disagree on contents and invalidation.
-- **Recommendation:** Use one canonical index owner and freshness protocol; apply the web popularity filter at query time. Reuse the existing dirty-state transaction instead of count-only and lifetime flags. Cover same-count edits and alternating CLI/web access; invalidate the person cache on relevant changes too.
-- **Fix with:** single-source-of-truth
-- **Effort:** M
-
 
 ### TOOL-25 · P2 · Crawl bookkeeping prevents completion and can starve later films
 
