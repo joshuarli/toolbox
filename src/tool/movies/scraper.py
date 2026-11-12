@@ -815,7 +815,7 @@ class CrawlState:
 
 def claim_next(db: sqlite3.Connection, state: CrawlState, single_slug: str | None) -> str | None:
     """Claim the next eligible slug: the first pending row not attempted this run."""
-    if single_slug:
+    if single_slug is not None:
         if single_slug in state.attempted:
             return None
         state.attempted.add(single_slug)
