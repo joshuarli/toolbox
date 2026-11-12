@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import fields
 from typing import Any
 
@@ -262,13 +263,23 @@ def is_writable(filepath: str) -> bool:
         return False
 
 
-def write_tags(filepath: str, metadata: Metadata) -> str:
-    """Write the fields *metadata* sets to *filepath* using mutagen.
+class TagWriteError(RuntimeError):
+    """The tags asked to be written or cleared did not persist."""
+
+
+def write_tags(filepath: str, metadata: Metadata, *, clear: Iterable[str] = ()) -> str:
+    """Write the fields *metadata* sets to *filepath* using mutagen, removing the fields in *clear*.
 
     Returns the filepath written to.  Exits with an error if the file
     format does not support tag writing — run 'transcode' first to
     convert it to a writable format.
+
+    *clear* names `Metadata` fields to remove outright; it exists for identity transitions where the
+    selection no longer establishes an old dependent value. It is distinct from an absent field
+    (never written) and from a populated field (written). Every cleared name must be a known field;
+    a field cannot be both written and cleared.
     """
+    clear_names = _validate_clear(clear, metadata)
     audio = MutagenFile(filepath)
 
     if not isinstance(audio, _WRITABLE_TYPES):
@@ -277,13 +288,35 @@ def write_tags(filepath: str, metadata: Metadata) -> str:
         print("  Run 'transcode' first to convert to a writable format.", file=sys.stderr)
         sys.exit(1)
 
-    _write_tags_direct(filepath, metadata)
+    _write_tags_direct(filepath, metadata, clear=clear_names)
+    _verify_identity(filepath, metadata, clear_names)
     return filepath
 
 
-def _write_tags_direct(filepath: str, metadata: Metadata) -> None:
-    """Write *metadata* to *filepath*.  The file must already be in a tag-writable
-    container (FLAC, MP3, MP4, OggVorbis, OggOpus).
+def _validate_clear(clear: Iterable[str], metadata: Metadata) -> frozenset[str]:
+    names = set(clear)
+    unknown = sorted(names - set(_FIELDS))
+    if unknown:
+        raise ValueError(f"cannot clear unknown tags: {', '.join(unknown)}")
+    both = sorted(names & set(metadata.to_values()))
+    if both:
+        raise ValueError(f"tags cannot be both written and cleared: {', '.join(both)}")
+    return frozenset(names)
+
+
+def _verify_identity(filepath: str, metadata: Metadata, clear: frozenset[str]) -> None:
+    disk = read_tags(filepath).to_values()
+    for name, vals in metadata.to_values().items():
+        if disk.get(name) != vals:
+            raise TagWriteError(f"tag {name} did not persist in {filepath}")
+    for name in sorted(clear):
+        if disk.get(name) is not None:
+            raise TagWriteError(f"tag {name} was not cleared in {filepath}")
+
+
+def _write_tags_direct(filepath: str, metadata: Metadata, clear: Iterable[str] = ()) -> None:
+    """Write *metadata* to *filepath*, removing the fields in *clear*.  The file must already be
+    in a tag-writable container (FLAC, MP3, MP4, OggVorbis, OggOpus).
     """
     audio = MutagenFile(filepath)
     new = metadata.to_values()
@@ -291,6 +324,10 @@ def _write_tags_direct(filepath: str, metadata: Metadata) -> None:
     if isinstance(audio, (FLAC, OggFLAC, OggVorbis, OggOpus)):
         if audio.tags is None:
             audio.add_tags()
+        for name in clear:
+            key = _VORBIS_KEYS.get(name, name.upper())
+            if key in audio.tags:
+                del audio.tags[key]
         for name, vals in new.items():
             audio.tags[_VORBIS_KEYS.get(name, name.upper())] = vals
         audio.save()
@@ -299,16 +336,48 @@ def _write_tags_direct(filepath: str, metadata: Metadata) -> None:
             id3 = ID3(filepath)
         except ID3NoHeaderError:
             id3 = ID3()
+        _clear_id3(id3, clear)
         _write_id3(id3, new)
         id3.save(filepath)
     elif isinstance(audio, MP4):
         if audio.tags is None:
             audio.add_tags()
+        _clear_mp4(audio.tags, clear)
         _write_mp4(audio.tags, new)
         audio.save()
     else:
         print(f"error: unsupported audio format: {filepath}", file=sys.stderr)
         sys.exit(1)
+
+
+def _clear_id3(id3: ID3, clear: Iterable[str]) -> None:
+    for name in clear:
+        if name in _ID3_FRAMES:
+            id3.delall(_ID3_FRAMES[name])
+        elif name == "musicbrainz_recordingid":
+            id3.delall(f"UFID:{_UFID_OWNER}")
+        elif name in _ID3_PAIRS:
+            id3.delall(_ID3_PAIRS[name][0])
+        elif name in _TIPL_ROLES:
+            kept = [p for p in _people(id3, "TIPL") if p[0].lower() != name.lower()]
+            if kept:
+                id3.setall("TIPL", [TIPL(encoding=3, people=kept)])
+            else:
+                id3.delall("TIPL")
+        elif name == "performer":
+            id3.delall("TMCL")
+        else:
+            id3.delall(f"TXXX:{_custom_name(name)}")
+
+
+def _clear_mp4(tags, clear: Iterable[str]) -> None:
+    for name in clear:
+        if name in _MP4_PAIRS:
+            tags.pop(_MP4_PAIRS[name][0], None)
+        elif name in _MP4_ATOMS:
+            tags.pop(_MP4_ATOMS[name], None)
+        else:
+            tags.pop(_FREEFORM_PREFIX + _custom_name(name), None)
 
 
 def _write_id3(id3: ID3, new: dict[str, list[str]]) -> None:

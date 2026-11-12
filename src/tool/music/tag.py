@@ -10,6 +10,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from tool.music.api.acoustid import (
@@ -21,8 +22,74 @@ from tool.music.api.acoustid import (
 from tool.music.api.musicbrainz import MusicBrainzRequestError, enrich
 from tool.music.api.musicbrainz import search as mb_search
 from tool.music.metadata import Candidate, Metadata, show
-from tool.music.tags import is_writable, read_tags, write_tags
+from tool.music.tags import TagWriteError, is_writable, read_tags, write_tags
 from tool.music.ui import bold, colored, dim, select_interactive
+
+_RECORDING_DEPENDENT = (
+    "musicbrainz_artistid",
+    "musicbrainz_workid",
+    "isrc",
+    "composer",
+    "lyricist",
+    "writer",
+    "arranger",
+    "producer",
+    "conductor",
+    "remixer",
+    "performer",
+    "musicbrainz_trackid",
+    "musicbrainz_albumid",
+    "musicbrainz_releasegroupid",
+    "musicbrainz_albumartistid",
+    "date",
+    "originaldate",
+    "releasecountry",
+    "releasetype",
+    "releasestatus",
+    "media",
+    "label",
+    "catalognumber",
+    "barcode",
+)
+
+_RELEASE_DEPENDENT = (
+    "musicbrainz_trackid",
+    "musicbrainz_albumid",
+    "musicbrainz_releasegroupid",
+    "musicbrainz_albumartistid",
+    "date",
+    "originaldate",
+    "releasecountry",
+    "releasetype",
+    "releasestatus",
+    "media",
+    "label",
+    "catalognumber",
+    "barcode",
+)
+
+
+def _identity_clears(current: Metadata, new: Metadata) -> list[str]:
+    """Fields the new selection does not establish that an identity change invalidates.
+
+    A changed recording invalidates dependent recording and release identity; a changed
+    release invalidates the release-specific cluster. A selection carrying no release MBIDs
+    at all is treated as a bare-recording retag and invalidates the release cluster, which
+    is how `music tag` and `music autotag` express "this release claim no longer holds".
+    Same-identity updates clear nothing. Descriptive text (album, title, artist, track
+    position) is never cleared.
+    """
+    new_values = new.to_values()
+    current_recording = current.musicbrainz_recordingid or ""
+    new_recording = new.musicbrainz_recordingid or ""
+    current_album = current.musicbrainz_albumid or ""
+    new_album = new.musicbrainz_albumid or ""
+    recording_changed = bool(current_recording) and bool(new_recording) and current_recording != new_recording
+    release_changed = bool(current_album) and current_album != new_album
+    if not recording_changed and not release_changed:
+        return []
+    dependent = _RECORDING_DEPENDENT if recording_changed else _RELEASE_DEPENDENT
+    return [name for name in dependent if not bool(new_values.get(name))]
 
 _YT_ID_RE = re.compile(r"\s*\[[A-Za-z0-9_-]{11}\]$")
 _TRACK_NUM_RE = re.compile(r"^\d{1,3}\s*[-–—]\s*")
@@ -163,7 +230,7 @@ def _print_tags(filepath: str) -> None:
         print(f"  {bold(key):<{key_w + 11}s} {show(key, vals)}")
 
 
-def format_diff(current: Metadata, new: Metadata) -> list[str]:
+def format_diff(current: Metadata, new: Metadata, clear: Iterable[str] = ()) -> list[str]:
     """Return formatted diff lines for the fields *new* would change.
 
     Each changed field produces two lines — the old value (red) on the first,
@@ -171,13 +238,16 @@ def format_diff(current: Metadata, new: Metadata) -> list[str]:
 
         key      old_val
                → new_val
+
+    Cleared fields are listed the same way with `(cleared)` as their new value.
     """
     cur, upd = current.to_values(), new.to_values()
     changed = [k for k, v in upd.items() if cur.get(k) != v]
-    if not changed:
+    cleared = [k for k in clear if bool(cur.get(k)) and k not in upd]
+    if not changed and not cleared:
         return []
 
-    key_w = max(len(k) for k in changed)
+    key_w = max(len(k) for k in changed + cleared)
     # indent for the arrow line: 4 spaces + key + 2 spaces = same column as old value
     indent = " " * (4 + key_w + 2)
 
@@ -187,6 +257,10 @@ def format_diff(current: Metadata, new: Metadata) -> list[str]:
         arrow = "→" if key in cur else "+"
         lines.append(f"    {key:<{key_w}s}  {colored(cur_display, 1)}")
         lines.append(f"{indent}{arrow} {colored(show(key, upd[key]), 2)}")
+    for key in cleared:
+        cur_display = show(key, cur[key])
+        lines.append(f"    {key:<{key_w}s}  {colored(cur_display, 1)}")
+        lines.append(f"{indent}→ {colored('(cleared)', 1)}")
 
     return lines
 
@@ -374,7 +448,8 @@ def autotag_match(filepath: str) -> AutotagMatch | None:
     if not metadata.musicbrainz_artistid:
         return None
     metadata.acoustid_fingerprint = fingerprint
-    write_tags(filepath, metadata)
+    clear = _identity_clears(current, metadata)
+    write_tags(filepath, metadata, clear=clear)
     return AutotagMatch(metadata, method, score=score, duration_delta=duration_delta)
 
 
@@ -438,7 +513,8 @@ def run(args: argparse.Namespace) -> None:
 
     metadata = enrich(cands[selected_idx].meta)
     metadata.acoustid_fingerprint = fingerprint
-    diff = format_diff(current, metadata)
+    clear = _identity_clears(current, metadata)
+    diff = format_diff(current, metadata, clear)
 
     print()
     if not diff:
@@ -451,7 +527,11 @@ def run(args: argparse.Namespace) -> None:
             print("Aborted.")
             return
 
-    actual_path = write_tags(args.file, metadata)
+    try:
+        actual_path = write_tags(args.file, metadata, clear=clear)
+    except TagWriteError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
     if metadata.title is not None and metadata.title:
         dirname = os.path.dirname(args.file)
         ext = os.path.splitext(args.file)[1]

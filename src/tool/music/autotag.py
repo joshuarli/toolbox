@@ -24,7 +24,7 @@ from tool.music.api.musicbrainz import MusicBrainzRequestError
 from tool.music.constants import GOLD, GREEN, GREY, RED
 from tool.music.scan import collect_files
 from tool.music.tag import autotag_match
-from tool.music.tags import is_writable, read_tags
+from tool.music.tags import TagWriteError, is_writable, read_tags
 from tool.music.transcode import (
     remux_extension,
     transcode,
@@ -323,7 +323,7 @@ def run(args: argparse.Namespace) -> None:
             if outcome.remuxed:
                 counts["remuxed"] += 1
             _print_outcome(outcome)
-    except (AcoustIDError, MusicBrainzRequestError) as exc:
+    except (AcoustIDError, MusicBrainzRequestError, TagWriteError) as exc:
         print(f"\nerror: {exc}", file=sys.stderr)
         sys.exit(1)
 

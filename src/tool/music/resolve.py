@@ -19,6 +19,7 @@ from tool.music.api.musicbrainz import (
 from tool.music.constants import GREEN, GREY
 from tool.music.metadata import Candidate, Metadata
 from tool.music.scan import collect_files
+from tool.music.tag import _identity_clears
 from tool.music.tags import read_tags, write_tags
 from tool.music.ui import bold, colored
 
@@ -145,7 +146,7 @@ def resolve_file(path: str) -> Metadata | None:
     enriched = enrich(selection)
     if not (enriched.is_complete() and bool(enriched.musicbrainz_trackid)):
         return None
-    write_tags(path, enriched)
+    write_tags(path, enriched, clear=_identity_clears(meta, enriched))
     return enriched
 
 
