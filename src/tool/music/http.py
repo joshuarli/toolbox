@@ -15,6 +15,24 @@ _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _RETRY_BACKOFF = 0.5
 
 
+class HttpStatusError(RuntimeError):
+    """An HTTP response with a non-success status; the body is retained for callers that can use it."""
+
+    def __init__(self, status: int, body: bytes, url: str):
+        self.status = status
+        self.body = body
+        self.url = url
+        super().__init__(f"HTTP {status} from {url}")
+
+
+_SUCCESS = frozenset(range(200, 300))
+
+
+def _check_status(status: int, data: bytes, url: str) -> None:
+    if status not in _SUCCESS:
+        raise HttpStatusError(status, data, url)
+
+
 class RateLimiter:
     """Token bucket rate limiter — 1 token/sec, max burst 1."""
 
@@ -96,22 +114,30 @@ class Session:
         raise AssertionError("unreachable")
 
     def get(self, url: str, params: dict[str, str | int] | None = None, headers: dict[str, str] | None = None) -> bytes:
-        """GET *url* with optional query params. Returns raw body bytes."""
+        """GET *url* with optional query params. Returns raw body bytes.
+
+        Raises `HttpStatusError` for non-success statuses; use `request` to inspect them.
+        """
         if params is not None and params:
             url = f"{url}?{urlencode(params)}"
-        return self.request("GET", url, headers=headers)[1]
+        status, data = self.request("GET", url, headers=headers)
+        _check_status(status, data, url)
+        return data
 
     def get_json(
         self, url: str, params: dict[str, str | int] | None = None, headers: dict[str, str] | None = None
     ) -> dict[str, Any]:
-        """GET *url* and parse JSON response."""
+        """GET *url* and parse JSON response.
+
+        Raises `HttpStatusError` for non-success statuses before parsing.
+        """
         data = self.get(url, params=params, headers=headers)
         return json.loads(data.decode("utf-8"))
 
     def get_text(
         self, url: str, params: dict[str, str | int] | None = None, headers: dict[str, str] | None = None
     ) -> str:
-        """GET *url* and return response as string."""
+        """GET *url* and return response as string. Raises `HttpStatusError` for non-success statuses."""
         data = self.get(url, params=params, headers=headers)
         return data.decode("utf-8")
 
@@ -131,7 +157,9 @@ class Session:
             body = json.dumps(json_body).encode("utf-8")
         else:
             body = None
-        return self.request("POST", url, headers=merged, body=body)[1]
+        status, data = self.request("POST", url, headers=merged, body=body)
+        _check_status(status, data, url)
+        return data
 
     def post_json(
         self,
@@ -140,6 +168,6 @@ class Session:
         json_body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """POST *url* and parse JSON response."""
+        """POST *url* and parse JSON response. Raises `HttpStatusError` for non-success statuses."""
         data = self.post(url, params=params, json_body=json_body, headers=headers)
         return json.loads(data.decode("utf-8"))

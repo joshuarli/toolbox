@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tool.music.http import RateLimiter, Session
+from tool.music.http import HttpStatusError, RateLimiter, Session
 
 
 class TestRateLimiter:
@@ -140,3 +140,29 @@ class TestSessionRequests:
         with patch.object(Session, "_wait") as wait, pytest.raises(OSError, match=r"Errno|refused"):
             Session().request("GET", "http://127.0.0.1:1/", retries=1)
         assert wait.call_count == 2
+
+
+class TestStatusErrors:
+    def test_get_json_raises_status_error_with_body(self, server):
+        _Handler.statuses = [503]
+        session = Session()
+        with pytest.raises(HttpStatusError) as excinfo:
+            session.get_json(f"{server}/down")
+        assert excinfo.value.status == 503
+        assert excinfo.value.body == b'{"path": "/down"}'
+
+    def test_get_text_raises_status_error(self, server):
+        _Handler.statuses = [404]
+        with pytest.raises(HttpStatusError):
+            Session().get_text(f"{server}/missing")
+
+    def test_post_json_raises_status_error(self, server):
+        _Handler.statuses = [500]
+        with pytest.raises(HttpStatusError):
+            Session().post_json(f"{server}/p", json_body={"a": 1})
+
+    def test_low_level_request_still_returns_error_statuses(self, server):
+        _Handler.statuses = [404]
+        status, data = Session().request("GET", f"{server}/missing")
+        assert status == 404
+        assert json.loads(data) == {"path": "/missing"}
