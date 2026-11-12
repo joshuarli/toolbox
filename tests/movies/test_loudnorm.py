@@ -6,6 +6,8 @@ import pytest
 
 from tool.movies import loudnorm, probe
 
+from .conftest import ffmpeg_names
+
 
 @pytest.mark.parametrize(
     "result",
@@ -13,7 +15,7 @@ from tool.movies import loudnorm, probe
         subprocess.CompletedProcess([], 1, "", "ffmpeg could not decode audio"),
         subprocess.CompletedProcess([], 0, "", "no measurement JSON"),
         subprocess.CompletedProcess([], 0, "", '{"input_i": "-18.0"}'),
-        subprocess.CompletedProcess([], 0, "", '{"input_i": "-18.0", "target_offset": "nan"}'),
+        subprocess.CompletedProcess([], 0, "", '{"input_i": "nan", "input_tp": "-10.0"}'),
     ],
 )
 def test_measure_gain_rejects_failed_or_invalid_measurement(monkeypatch, tmp_path: Path, result) -> None:
@@ -34,11 +36,23 @@ def test_measure_gain_reports_timeout(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_measure_gain_returns_values_from_valid_json(monkeypatch, tmp_path: Path) -> None:
-    measurement = json.dumps({"input_i": "-20.0", "target_offset": "4.0"})
+    measurement = json.dumps({"input_i": "-20.0", "input_tp": "-25.0"})
     result = subprocess.CompletedProcess([], 0, "", f"metadata\n{measurement}\n")
     monkeypatch.setattr(loudnorm.subprocess, "run", lambda *_args, **_kwargs: result)
 
-    assert loudnorm.measure_gain(tmp_path / "source.mkv") == (4.0, -20.0)
+    assert loudnorm.measure_gain(tmp_path / "source.mkv") == (4.0, -20.0, -25.0)
+
+
+def test_measure_gain_attenuates_to_true_peak_ceiling(monkeypatch, tmp_path: Path) -> None:
+    measurement = json.dumps({"input_i": "-20.0", "input_tp": "-2.0"})
+    result = subprocess.CompletedProcess([], 0, "", f"metadata\n{measurement}\n")
+    monkeypatch.setattr(loudnorm.subprocess, "run", lambda *_args, **_kwargs: result)
+
+    gain, input_i, input_tp = loudnorm.measure_gain(tmp_path / "source.mkv")
+
+    assert gain == 0.5
+    assert input_i == -20.0
+    assert input_tp == -2.0
 
 
 def test_normalize_surfaces_measurement_failure_to_cli(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -56,3 +70,63 @@ def test_normalize_surfaces_measurement_failure_to_cli(monkeypatch, tmp_path: Pa
     captured = capsys.readouterr()
     assert "loudness measurement failed" in str(exc.value)
     assert "Already at target loudness" not in captured.out
+
+
+needs_loudnorm = pytest.mark.skipif(
+    "loudnorm" not in ffmpeg_names("-filters") or "aac_at" not in ffmpeg_names("-encoders"),
+    reason="loudnorm filter and aac_at encoder required",
+)
+
+
+@needs_loudnorm
+def test_normalize_quiet_source_reaches_target(tmp_path: Path) -> None:
+    src = tmp_path / "quiet.mka"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:duration=5",
+            "-af",
+            "volume=0.01",
+            "-c:a",
+            "aac",
+            "-f",
+            "matroska",
+            str(src),
+        ],
+        check=True,
+    )
+
+    loudnorm.normalize(src)
+
+    dst = tmp_path / "quiet-loudnorm.mka"
+    assert dst.exists()
+    _, input_i, _ = loudnorm.measure_gain(dst)
+    assert abs(input_i - loudnorm.LOUDNORM_I) < 1.0
+
+
+def test_normalize_quiet_source_is_encoded_not_skipped(monkeypatch, tmp_path: Path, capsys) -> None:
+    src = tmp_path / "quiet.mka"
+    src.write_bytes(b"source")
+    info = probe.ProbeInfo(streams=[], format=probe.ProbeFormat(duration=5.0))
+    monkeypatch.setattr(loudnorm.probe, "ffprobe", lambda _source: info)
+    monkeypatch.setattr(loudnorm, "measure_gain", lambda _source: (45.05, -61.05, -58.0))
+
+    def fake_run(cmd: list[str], duration: float):
+        Path(cmd[-1]).write_bytes(b"encoded")
+        assert "volume=45.05dB" in ",".join(cmd)
+        return True, ""
+
+    monkeypatch.setattr(loudnorm, "_run", fake_run)
+
+    loudnorm.normalize(src)
+
+    assert "Already at target loudness" not in capsys.readouterr().out
+    assert (tmp_path / "quiet-loudnorm.mka").exists()

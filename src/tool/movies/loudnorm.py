@@ -29,11 +29,12 @@ class LoudnormMeasurementError(RuntimeError):
     """The source could not be measured into finite loudness values."""
 
 
-def measure_gain(src: Path) -> tuple[float, float]:
-    """Decode audio only; return (target_offset_db, input_i_lufs).
+def measure_gain(src: Path) -> tuple[float, float, float]:
+    """Decode audio only; return (gain_db, input_i_lufs, input_tp_dbtp).
 
-    target_offset already accounts for the TP ceiling — it's the net dB gain
-    loudnorm would apply in a linear second pass.
+    Linear gain that lands the integrated loudness on target without pushing
+    the true peak over the ceiling: the smaller of (I − input_i) and
+    (TP − input_tp). A negative gain means attenuation to the ceiling.
     """
     try:
         r = subprocess.run(
@@ -46,8 +47,10 @@ def measure_gain(src: Path) -> tuple[float, float]:
                 "0:a:0",
                 "-af",
                 f"loudnorm=I={LOUDNORM_I}:TP={LOUDNORM_TP}:LRA={LOUDNORM_LRA}:print_format=json",
+                "-c:a",
+                "pcm_s16le",
                 "-f",
-                "null",
+                "wav",
                 "/dev/null",
             ],
             capture_output=True,
@@ -68,13 +71,14 @@ def measure_gain(src: Path) -> tuple[float, float]:
         raise LoudnormMeasurementError(f"ffmpeg did not return loudness measurement JSON for {src}")
     try:
         data = json.loads(m.group())
-        gain_db = float(data["target_offset"])
         input_i = float(data["input_i"])
+        input_tp = float(data["input_tp"])
     except (KeyError, TypeError, ValueError) as e:
         raise LoudnormMeasurementError(f"ffmpeg returned invalid loudness measurement JSON for {src}") from e
-    if not math.isfinite(gain_db) or not math.isfinite(input_i):
+    if not math.isfinite(input_i) or not math.isfinite(input_tp):
         raise LoudnormMeasurementError(f"ffmpeg returned non-finite loudness measurement values for {src}")
-    return gain_db, input_i
+    gain_db = min(LOUDNORM_I - input_i, LOUDNORM_TP - input_tp)
+    return gain_db, input_i, input_tp
 
 
 def build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain_db: float) -> list[str]:
@@ -168,10 +172,10 @@ def normalize(src: Path) -> None:
 
     print("  Pass 1/2  measuring loudness...")
     try:
-        gain_db, input_i = measure_gain(src)
+        gain_db, input_i, input_tp = measure_gain(src)
     except LoudnormMeasurementError as e:
         sys.exit(f"Error: {e}")
-    print(f"  Measured: {input_i:.1f} LUFS  target: {LOUDNORM_I:.0f} LUFS  gain: {gain_db:+.1f} dB")
+    print(f"  Measured: {input_i:.1f} LUFS  true peak: {input_tp:.1f} dBTP  target: {LOUDNORM_I:.0f} LUFS  gain: {gain_db:+.1f} dB")
 
     if abs(gain_db) < 0.1:
         print("  Already at target loudness — nothing to do.")
