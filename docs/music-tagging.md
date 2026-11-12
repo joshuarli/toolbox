@@ -29,6 +29,6 @@ Completeness requires title, artist, and recording MBID. A claimed album also re
 
 `match-album` requires one album/artist across pending files and a release whose track count fits. Complete files are excluded. Partial folders additionally require title agreement. Mapping uses normalized titles first, then disc/track numbers. Ambiguous groups or incomplete mappings write nothing; after acceptance, per-file enrichment and writes are sequential and may stop after partial progress.
 
-Enrichment makes one release lookup, or one recording lookup without a selected release. Recoverable enrichment failures can still write the candidate with a warning. HTTP JSON errors currently can be mistaken for no matches or escape as exceptions; see [the backlog](../TODO.md).
+Enrichment makes one release lookup, or one recording lookup without a selected release. Recoverable enrichment failures can still write the candidate with a warning. Non-success HTTP statuses raise `HttpStatusError` and are translated to `MusicBrainzRequestError`, so an outage is reported as a request failure rather than an empty result set.
 
 `tag` and `autotag` need `fpcalc` and `ACOUSTID_API_KEY`, read using `vault get ACOUSTID_API_KEY` when unset. MusicBrainz needs no key. Historical library measurements and owner decisions are in [the curation handoff](music-tagging-handoff.md).
