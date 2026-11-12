@@ -1209,7 +1209,7 @@ def test_validate_batch_manifest_rejects_sidecar_collision(tmp_path: Path) -> No
     first = dataclasses.replace(first, src=src, dst=dst, subtitle_streams=[stream])
     second = dataclasses.replace(second, src=src.with_suffix(".mp4"), dst=dst, subtitle_streams=[stream])
 
-    with pytest.raises(ValueError, match="movie-encoded-hq.s5.dut.mks"):
+    with pytest.raises(ValueError, match=r"movie-encoded-hq\.s5\.dut\.mks"):
         encode._validate_batch_manifest([first, second])
 
 
@@ -1309,7 +1309,6 @@ def test_delete_keeps_source_when_publication_interrupted(tmp_path: Path, monkey
 def test_in_place_refuses_to_replace_changed_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     src = tmp_path / "clip.mp4"
     shutil.copy2(FIXTURE_DIR / "sdr-1280x720.mp4", src)
-    original = src.read_bytes()
 
     task = encode.prepare_task("hq", src, "abort", True, no_crop=True, in_place=True)
     assert task is not None
