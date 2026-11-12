@@ -1,10 +1,15 @@
 """Tests for the MusicBrainz client — recorded real responses (tests/music/fixtures), no network."""
 
 import json
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
 
+import tool.music.api.musicbrainz as musicbrainz
 from tool.music.api.musicbrainz import (
     MusicBrainzRequestError,
     ReleaseSummary,
@@ -15,6 +20,7 @@ from tool.music.api.musicbrainz import (
     search,
     search_releases,
 )
+from tool.music.http import Session
 from tool.music.metadata import Artist, Metadata
 
 KAL_REC = "1db8dba2-0d42-43e2-94d7-0a6a8df7d2d7"
@@ -511,3 +517,65 @@ class TestReleaseTracklist:
             ("1", "1", "One", "r1", "t1"),
             ("2", "1", "Two", "r2", "t2"),
         ]
+
+
+
+class _StatusHandler(BaseHTTPRequestHandler):
+    status: ClassVar[int] = 200
+    body: ClassVar[bytes] = b"{}"
+
+    def do_GET(self) -> None:
+        status = type(self).status
+        body = type(self).body
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+@pytest.fixture
+def status_server() -> Iterator[Callable[[int, bytes], str]]:
+    holder: dict[str, object] = {}
+
+    def serve(status: int, body: bytes) -> str:
+        handler = type("StatusHandler", (_StatusHandler,), {"status": status, "body": body})
+        httpd = HTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        holder["httpd"] = httpd
+        return f"http://127.0.0.1:{httpd.server_port}"
+
+    yield serve
+    httpd = holder.get("httpd")
+    assert httpd is not None
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_search_raises_typed_error_on_valid_json_error_body(monkeypatch, status_server) -> None:
+    body = json.dumps({"error": {"code": 503, "message": "rate limited"}}).encode()
+    base = status_server(503, body)
+    monkeypatch.setattr(musicbrainz, "MB_BASE", base)
+    monkeypatch.setattr(musicbrainz, "_session", Session())
+    with pytest.raises(MusicBrainzRequestError) as excinfo:
+        musicbrainz.search("recording:(x)")
+    assert excinfo.value.__cause__ is not None
+    assert "503" in str(excinfo.value.__cause__)
+
+
+def test_search_raises_typed_error_on_404(monkeypatch, status_server) -> None:
+    base = status_server(404, b'{"error": "not found"}')
+    monkeypatch.setattr(musicbrainz, "MB_BASE", base)
+    monkeypatch.setattr(musicbrainz, "_session", Session())
+    with pytest.raises(MusicBrainzRequestError):
+        musicbrainz.release_candidates("1db8dba2-0d42-43e2-94d7-0a6a8df7d2d7")
+
+
+def test_search_parses_valid_json_on_200(monkeypatch, status_server) -> None:
+    base = status_server(200, json.dumps({"recordings": []}).encode())
+    monkeypatch.setattr(musicbrainz, "MB_BASE", base)
+    monkeypatch.setattr(musicbrainz, "_session", Session())
+    assert musicbrainz.search("recording:(x)") == []

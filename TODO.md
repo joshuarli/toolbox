@@ -9,15 +9,6 @@ Next: 26
 
 
 
-### TOOL-23 · P2 · HTTP error bodies become successful MusicBrainz search results
-
-- **Area:** Errors
-- **Where:** `src/tool/music/http.py:86`, `src/tool/music/http.py:102`, `src/tool/music/http.py:104`, `src/tool/music/api/musicbrainz.py:53`, `src/tool/music/api/musicbrainz.py:294`
-- **Problem:** Session.request returns HTTP error status/body deliberately, but get discards the status and get_json parses the error body as success. A composed probe substituting only the external HTTP opener with a 503 JSON response made real MusicBrainz search return [] and enrichment raise unhandled KeyError('id') instead of MusicBrainzRequestError. An outage/rate limit is thus misreported as no matches or escapes typed failure handling. Existing tests mock get_json directly and miss this composition.
-- **Recommendation:** Reject non-success statuses in convenience response methods or make adapters explicitly inspect them before parsing. Preserve low-level request's status-return contract for callers such as Cover Art Archive that already distinguish 404 and service failure. Cover valid JSON error bodies through the real transport-to-adapter path.
-- **Fix with:** error-model
-- **Effort:** S
-
 
 ### TOOL-24 · P2 · Movie web and CLI search compete over one stale FTS index
 
