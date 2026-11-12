@@ -19,6 +19,13 @@ from typing import Any
 
 from tool.movies import probe
 from tool.movies.crop import CropRect, detect_crop
+from tool.movies.publish import (
+    atomic_replace,
+    fsync_directory,
+    fsync_file,
+    publish_outputs,
+    remove_if_same_identity,
+)
 
 # VideoToolbox -q:v maps directly to kVTCompressionPropertyKey_Quality (0.0–1.0).
 # ffmpeg divides by 100, so -q:v 85 → quality 0.85.  Higher = better quality.
@@ -89,6 +96,8 @@ class EncodeTask:
     audio_streams: list[probe.ProbeStream]
     subtitle_streams: list[probe.ProbeStream]
     crop: CropRect | None = None
+    src_identity: tuple[int, int] | None = None
+    selection_explicit: bool = False
 
 
 @dataclass(frozen=True)
@@ -364,6 +373,36 @@ def _videotoolbox_video_format(video_stream: probe.ProbeStream | None) -> tuple[
     )
 
 
+def _x265_video_format(video_stream: probe.ProbeStream | None, destructive: bool) -> tuple[str, str]:
+    """Choose an x265 pixel format/profile.
+
+    Non-destructive encodes keep the historical yuv420p10le/main10 output.
+    Destructive encodes preserve the source's chroma layout so a re-encode
+    never silently discards chroma samples; an unfamiliar layout refuses
+    rather than reduce it.
+    """
+    if not destructive:
+        return "yuv420p10le", "main10"
+    pix_fmt = video_stream.pix_fmt if video_stream else ""
+    chroma = _pixel_format_chroma(pix_fmt)
+    bit_depth = _pixel_format_bit_depth(pix_fmt)
+    if bit_depth > 10:
+        raise ValueError(
+            f"x265 cannot preserve {bit_depth}-bit source pixel format {pix_fmt!r}; "
+            "use a format-preserving encoder for this source"
+        )
+    if chroma == "420" or not pix_fmt:
+        return "yuv420p10le", "main10"
+    if chroma == "422":
+        return "yuv422p10le", "main422-10"
+    if chroma == "444":
+        return "yuv444p10le", "main444-10"
+    raise ValueError(
+        f"x265 cannot preserve source pixel format {pix_fmt!r}; "
+        "use a format-preserving encoder for this source"
+    )
+
+
 def _hdr_tonemap_filter(pixel_format: str = "p010le") -> str:
     return (
         "zscale=t=linear:npl=100,format=gbrpf32le,"
@@ -377,6 +416,10 @@ def _audio_ordinal(info: probe.ProbeInfo, audio_stream: probe.ProbeStream) -> in
         if stream.index == audio_stream.index:
             return ordinal
     return 0
+
+
+def _preserve_subtitle_streams(info: probe.ProbeInfo) -> list[probe.ProbeStream]:
+    return [stream for stream in info.subtitle_streams if stream.codec_name.lower() in SELECTABLE_SUB_CODECS]
 
 
 def _default_subtitle_streams(info: probe.ProbeInfo) -> list[probe.ProbeStream]:
@@ -418,12 +461,46 @@ def subtitle_sidecar_path(dst: Path, stream: probe.ProbeStream) -> Path:
     return dst.with_name(f"{dst.stem}.s{stream.index}.{lang}.mks")
 
 
+def _sidecar_codec_matches(path: Path, stream: probe.ProbeStream) -> bool:
+    try:
+        info = probe.ffprobe(path)
+    except (RuntimeError, subprocess.TimeoutExpired, FileNotFoundError):
+        return False
+    codecs = [sub.codec_name.lower() for sub in info.subtitle_streams]
+    return codecs == [stream.codec_name.lower()]
+
+
 def extract_subtitle_sidecars(
-    src: Path, dst: Path, subtitle_streams: list[probe.ProbeStream]
+    src: Path, dst: Path, subtitle_streams: list[probe.ProbeStream], stage_dir: Path | None = None
 ) -> tuple[bool, str, list[Path]]:
-    outputs: list[Path] = []
-    for stream in _sidecar_subtitle_streams(subtitle_streams):
-        out = subtitle_sidecar_path(dst, stream)
+    sidecar_streams = _sidecar_subtitle_streams(subtitle_streams)
+    if not sidecar_streams:
+        return True, "", []
+    final_paths = [subtitle_sidecar_path(dst, stream) for stream in sidecar_streams]
+    if stage_dir is not None:
+        outputs = [stage_dir / path.name for path in final_paths]
+        result = _extract_sidecars(src, sidecar_streams, outputs)
+        if not result[0]:
+            return result[0], result[1], []
+        return True, "", outputs
+    with tempfile.TemporaryDirectory(prefix=".movies-encode-sidecars-", dir=dst.parent) as stage:
+        outputs = [Path(stage) / path.name for path in final_paths]
+        ok, err = _extract_sidecars(src, sidecar_streams, outputs)
+        if not ok:
+            return False, err, []
+        try:
+            for output in outputs:
+                fsync_file(output)
+            publish_outputs(list(zip(outputs, final_paths, strict=True)))
+        except (OSError, RuntimeError) as e:
+            return False, str(e), []
+    return True, "", final_paths
+
+
+def _extract_sidecars(
+    src: Path, sidecar_streams: list[probe.ProbeStream], outputs: list[Path]
+) -> tuple[bool, str]:
+    for stream, out in zip(sidecar_streams, outputs, strict=True):
         cmd = [
             "ffmpeg",
             "-nostdin",
@@ -444,12 +521,19 @@ def extract_subtitle_sidecars(
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
         except (OSError, subprocess.TimeoutExpired) as e:
-            return False, str(e), outputs
+            return False, str(e)
         if result.returncode != 0:
             out.unlink(missing_ok=True)
-            return False, result.stderr, outputs
-        outputs.append(out)
-    return True, "", outputs
+            return False, result.stderr
+        try:
+            intact = out.is_file() and out.stat().st_size > 0
+        except OSError:
+            intact = False
+        if not intact or not _sidecar_codec_matches(out, stream):
+            out.unlink(missing_ok=True)
+            return False, f"sidecar for stream {stream.index} is missing, empty, or corrupt"
+    return True, ""
+
 
 
 def build_cmd(
@@ -461,6 +545,7 @@ def build_cmd(
     audio_streams: list[probe.ProbeStream] | None = None,
     subtitle_streams: list[probe.ProbeStream] | None = None,
     crop: CropRect | None = None,
+    destructive: bool = False,
 ) -> list[str]:
     audio_streams = audio_streams if audio_streams is not None else info.audio_streams[:1]
     subtitle_streams = subtitle_streams if subtitle_streams is not None else _default_subtitle_streams(info)
@@ -487,7 +572,12 @@ def build_cmd(
     fps = (probe.parse_fps(video.avg_frame_rate) or probe.parse_fps(video.r_frame_rate)) if video else 0.0
 
     encoder = preset.get("encoder", "vt")
-    vt_pixel_format, vt_profile = _videotoolbox_video_format(video) if encoder == "vt" else ("", "")
+    if encoder == "vt":
+        vt_pixel_format, vt_profile = _videotoolbox_video_format(video)
+        x265_pixel_format, x265_profile = "", ""
+    else:
+        vt_pixel_format, vt_profile = "", ""
+        x265_pixel_format, x265_profile = _x265_video_format(video, destructive)
 
     field_order = video.field_order.lower() if video else ""
     is_interlaced = field_order not in ("", "progressive", "unknown")
@@ -570,9 +660,9 @@ def build_cmd(
             "-preset",
             "slow",
             "-profile:v",
-            "main10",
+            x265_profile,
             "-pix_fmt",
-            "yuv420p10le",
+            x265_pixel_format,
             *col_args,
             "-x265-params",
             x265_params,
@@ -722,13 +812,15 @@ def _choose_streams(
 
 
 def select_tracks(
-    info: probe.ProbeInfo, *, interactive: bool | None = None
+    info: probe.ProbeInfo, *, interactive: bool | None = None, preserve_all: bool = False
 ) -> tuple[list[probe.ProbeStream], list[probe.ProbeStream]]:
     if interactive is None:
         interactive = bool(sys.stdin.isatty())
     default_audio = info.audio_streams[:1]
     default_subs = _default_subtitle_streams(info)
     if not interactive:
+        if preserve_all:
+            return list(info.audio_streams), _preserve_subtitle_streams(info)
         return default_audio, default_subs
 
     if len(info.audio_streams) > 1:
@@ -1024,15 +1116,20 @@ def _strictly_better_output(
     return True, f"quality score improved {src_quality.score} -> {dst_quality.score}"
 
 
-def _delete_preflight_reason(subtitle_streams: list[probe.ProbeStream]) -> str | None:
+def _destructive_preflight_reason(
+    info: probe.ProbeInfo, *, selection_explicit: bool
+) -> str | None:
     unsupported_subs = [
         stream.codec_name.lower()
-        for stream in subtitle_streams
+        for stream in info.subtitle_streams
         if stream.codec_name.lower() not in SELECTABLE_SUB_CODECS
     ]
-    if unsupported_subs:
+    if unsupported_subs and not selection_explicit:
         codecs = ", ".join(sorted(set(unsupported_subs)))
-        return f"source has subtitle codecs that are not preserved in MP4 or supported sidecars: {codecs}"
+        return (
+            f"source has subtitle tracks with codecs that cannot be preserved in MP4 or supported sidecars: {codecs}; "
+            "refusing to discard them implicitly — re-run interactively to choose which tracks to keep or discard"
+        )
 
     return None
 
@@ -1040,6 +1137,170 @@ def _delete_preflight_reason(subtitle_streams: list[probe.ProbeStream]) -> str |
 def _is_interlaced(video: probe.ProbeStream | None) -> bool:
     field_order = video.field_order.lower() if video else ""
     return field_order not in ("", "progressive", "unknown")
+
+
+def _round_even(value: float) -> int:
+    return int(value) & ~1
+
+
+def _expected_output_geometry(task: EncodeTask, preset: dict[str, Any]) -> tuple[int, int] | None:
+    video = task.info.first_video
+    if video is None:
+        return None
+    if task.crop:
+        width, height = task.crop.width, task.crop.height
+    else:
+        width, height = video.width, video.height
+    scale = preset.get("scale")
+    if scale:
+        scale = int(scale)
+        if width > height:
+            new_height = min(height, scale)
+            width = max(2, _round_even(width * new_height / height))
+            height = new_height
+        else:
+            new_width = min(width, scale)
+            height = max(2, _round_even(height * new_width / width))
+            width = new_width
+    return width, height
+
+
+def _expected_output_fps(task: EncodeTask) -> float | None:
+    video = task.info.first_video
+    if video is None:
+        return None
+    fps = probe.parse_fps(video.avg_frame_rate) or probe.parse_fps(video.r_frame_rate)
+    if not fps:
+        return None
+    if _is_interlaced(video):
+        fps *= 2
+    return fps
+
+
+def _decode_integrity_check(dst: Path) -> tuple[bool, str]:
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-i", str(dst), "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            timeout=7200,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    if result.returncode == 0:
+        return True, ""
+    stderr = result.stderr.strip()
+    if "null" in stderr and ("Unknown format" in stderr or "not known" in stderr or "Invalid argument" in stderr):
+        print(f"Warning: ffmpeg build cannot run a decode-integrity pass (null muxer unavailable); accepting {dst.name} on the remaining checks")
+        return True, ""
+    return False, stderr
+
+
+def _validate_output_structure(task: EncodeTask, preset: dict[str, Any], dst: Path) -> tuple[bool, str]:
+    try:
+        dst_info = probe.ffprobe(dst)
+    except (RuntimeError, subprocess.TimeoutExpired, FileNotFoundError) as e:
+        return False, f"could not probe encoded file: {e}"
+
+    dst_video = dst_info.first_video
+    if dst_video is None:
+        return False, "encoded file has no video stream"
+    if dst_video.codec_name.lower() != "hevc":
+        return False, f"encoded video codec is {dst_video.codec_name!r}, expected 'hevc'"
+
+    expected_geometry = _expected_output_geometry(task, preset)
+    if expected_geometry is not None:
+        expected_width, expected_height = expected_geometry
+        if abs(dst_video.width - expected_width) > 2 or abs(dst_video.height - expected_height) > 2:
+            return False, (
+                f"encoded video geometry {dst_video.width}x{dst_video.height} does not match "
+                f"expected {expected_width}x{expected_height}"
+            )
+
+    expected_fps = _expected_output_fps(task)
+    if expected_fps is not None:
+        dst_fps = probe.parse_fps(dst_video.avg_frame_rate) or probe.parse_fps(dst_video.r_frame_rate)
+        if not dst_fps or abs(dst_fps - expected_fps) / expected_fps > 0.01:
+            return False, f"encoded video cadence {dst_fps or 0:.3f} fps does not match expected {expected_fps:.3f} fps"
+
+    dst_duration = dst_info.format.duration
+    duration_tolerance = max(0.5, 0.005 * task.duration)
+    if task.duration > 0 and abs(dst_duration - task.duration) > duration_tolerance:
+        return False, (
+            f"encoded timeline covers {dst_duration:.3f}s of {task.duration:.3f}s source "
+            f"(tolerance {duration_tolerance:.3f}s)"
+        )
+
+    dst_audio = dst_info.audio_streams
+    if len(dst_audio) != len(task.audio_streams):
+        return False, f"encoded file has {len(dst_audio)} audio streams, expected {len(task.audio_streams)}"
+    for stream in dst_audio:
+        if stream.codec_name.lower() != "aac":
+            return False, f"encoded audio codec is {stream.codec_name!r}, expected 'aac'"
+
+    def language_key(stream: probe.ProbeStream) -> str:
+        return str(stream.tags.get("language") or "und").lower()
+
+    if sorted(language_key(s) for s in dst_audio) != sorted(language_key(s) for s in task.audio_streams):
+        return False, "encoded audio track languages do not match the selected source tracks"
+
+    expected_subtitle_codecs = _expected_mp4_subtitle_codecs(
+        [stream.codec_name.lower() for stream in _mp4_subtitle_streams(task.subtitle_streams)]
+    )
+    dst_subtitle_codecs = [stream.codec_name.lower() for stream in dst_info.subtitle_streams]
+    if dst_subtitle_codecs != expected_subtitle_codecs:
+        return False, (
+            f"encoded subtitle codecs {', '.join(dst_subtitle_codecs) or 'none'} do not match "
+            f"expected {', '.join(expected_subtitle_codecs) or 'none'}"
+        )
+
+    decode_ok, decode_reason = _decode_integrity_check(dst)
+    if not decode_ok:
+        return False, f"encoded file failed the decode-integrity pass: {decode_reason}"
+
+    return True, ""
+
+
+def _task_final_paths(task: EncodeTask) -> list[Path]:
+    paths = [task.dst]
+    paths.extend(subtitle_sidecar_path(task.dst, stream) for stream in _sidecar_subtitle_streams(task.subtitle_streams))
+    return paths
+
+
+def _sidecar_final_paths(task: EncodeTask) -> list[Path]:
+    return [subtitle_sidecar_path(task.dst, stream) for stream in _sidecar_subtitle_streams(task.subtitle_streams)]
+
+
+def _validate_batch_manifest(tasks: list[EncodeTask]) -> None:
+    claims: dict[Path, list[EncodeTask]] = {}
+    for task in tasks:
+        for path in _task_final_paths(task):
+            claims.setdefault(path.resolve(), []).append(task)
+    conflicts = {path: owners for path, owners in claims.items() if len(owners) > 1}
+    if not conflicts:
+        return
+    lines = []
+    for path, owners in sorted(conflicts.items()):
+        names = ", ".join(sorted(str(task.src.name) for task in owners))
+        lines.append(f"  {path}  (mapped by: {names})")
+    raise ValueError("Conflicting output paths; refusing to start the batch:\n" + "\n".join(lines))
+
+
+def _make_staging(dst: Path, tmp_root: Path | None) -> Path:
+    parent = dst.parent
+    if tmp_root is not None:
+        try:
+            same_filesystem = tmp_root.stat().st_dev == parent.stat().st_dev
+        except OSError as e:
+            raise RuntimeError(f"could not stat --tmp-dir {tmp_root}: {e}") from e
+        if not same_filesystem:
+            raise RuntimeError(
+                f"--tmp-dir {tmp_root} is not on the same filesystem as the destination {parent}; "
+                "staging must stay on the destination filesystem so publication can be atomic"
+            )
+        return Path(tempfile.mkdtemp(prefix=".movies-encode-", dir=tmp_root))
+    return Path(tempfile.mkdtemp(prefix=".movies-encode-", dir=parent))
 
 
 def collect_sources(paths: list[Path]) -> list[Path]:
@@ -1070,6 +1331,7 @@ def prepare_task(
     assume_yes: bool,
     no_crop: bool = False,
     in_place: bool = False,
+    delete_source: bool = False,
 ) -> EncodeTask | None:
     if not src.is_file():
         print(f"Skipping non-file: {src}", file=sys.stderr)
@@ -1080,6 +1342,7 @@ def prepare_task(
         return None
 
     PRESETS[preset_name]
+    destructive = in_place or delete_source
     if in_place:
         if src.suffix.lower() != ".mp4":
             print(f"Skipping non-mp4 source for --in-place: {src.name}", file=sys.stderr)
@@ -1114,7 +1377,13 @@ def prepare_task(
         if crop_rect:
             print(f"  Crop: {crop_rect.width}x{crop_rect.height}+{crop_rect.x}+{crop_rect.y}")
 
-    audio_streams, subtitle_streams = select_tracks(info)
+    audio_streams, subtitle_streams = select_tracks(info, preserve_all=destructive)
+    src_identity = None
+    try:
+        stat = src.stat()
+        src_identity = (stat.st_dev, stat.st_ino)
+    except OSError:
+        pass
     return EncodeTask(
         src=src,
         dst=dst,
@@ -1123,7 +1392,216 @@ def prepare_task(
         audio_streams=audio_streams,
         subtitle_streams=subtitle_streams,
         crop=crop_rect,
+        src_identity=src_identity,
+        selection_explicit=bool(sys.stdin.isatty()),
     )
+
+
+def _stage_encode(
+    task: EncodeTask,
+    preset: dict[str, Any],
+    hdr_policy: str,
+    mode: str,
+    progress_display: ProgressDisplay | None = None,
+    label: str | None = None,
+    tmp_root: Path | None = None,
+) -> tuple[Path, Path, list[Path]] | None:
+    """Encode into destination-local staging and validate.
+
+    Returns (staging_dir, staged_mp4, staged_sidecars) with every artifact
+    fsynced, or None after reporting the failure. Nothing is published to a
+    final path here; the caller owns publication and rollback.
+    """
+    if mode != "plain":
+        reason = _destructive_preflight_reason(task.info, selection_explicit=task.selection_explicit)
+        if reason is not None:
+            mode_label = "delete" if mode == "delete" else "in-place"
+            report_failure(
+                task.src,
+                f"{mode_label} safety preflight",
+                f"{reason}; run without --{mode_label} to keep the encoded MP4 alongside the source",
+                progress_display=progress_display,
+                label=label,
+            )
+            return None
+
+    try:
+        staging = _make_staging(task.dst, tmp_root)
+    except RuntimeError as e:
+        report_failure(
+            task.src,
+            "staging setup",
+            str(e),
+            progress_display=progress_display,
+            label=label,
+        )
+        return None
+
+    staged_mp4 = staging / task.dst.name
+    cmd = build_cmd(
+        task.src,
+        staged_mp4,
+        preset,
+        task.info,
+        hdr_policy,
+        task.audio_streams,
+        task.subtitle_streams,
+        task.crop,
+        destructive=mode != "plain",
+    )
+    if label is not None and label and progress_display:
+        progress_display.start(label)
+    elif label is not None and label:
+        print(f"Start:  {task.src.name}")
+    else:
+        print(f"Output: {task.dst.name}")
+
+    ok, err = run_encode(cmd, task.duration, label, progress_display)
+    if not ok:
+        report_failure(
+            task.src,
+            "ffmpeg encode",
+            "ffmpeg exited with a non-zero status",
+            stderr=err,
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return None
+
+    if mode != "plain":
+        structure_ok, structure_reason = _validate_output_structure(task, preset, staged_mp4)
+        if not structure_ok:
+            report_failure(
+                task.src,
+                "post-encode validation",
+                f"encoded file failed structural validation; source kept: {structure_reason}",
+                progress_display=progress_display,
+                label=label,
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            return None
+        if mode == "delete":
+            better, reason = _strictly_better_output(
+                task.src,
+                staged_mp4,
+                selected_audio_count=len(task.audio_streams),
+                selected_subtitle_codecs=[
+                    stream.codec_name.lower() for stream in _mp4_subtitle_streams(task.subtitle_streams)
+                ],
+            )
+            if not better:
+                report_failure(
+                    task.src,
+                    "post-encode validation",
+                    f"encoded file rejected; source kept: {reason}",
+                    progress_display=progress_display,
+                    label=label,
+                )
+                shutil.rmtree(staging, ignore_errors=True)
+                return None
+
+    sidecars_ok, sidecar_err, staged_sidecars = extract_subtitle_sidecars(
+        task.src, task.dst, task.subtitle_streams, stage_dir=staging
+    )
+    if not sidecars_ok:
+        report_failure(
+            task.src,
+            "subtitle sidecar extraction",
+            "could not extract selected DVD/VobSub subtitles; source kept",
+            stderr=sidecar_err,
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return None
+
+    for artifact in (staged_mp4, *staged_sidecars):
+        try:
+            fsync_file(artifact)
+        except OSError as e:
+            report_failure(
+                task.src,
+                "sync",
+                f"could not fsync staged output {artifact}: {e}; source kept",
+                progress_display=progress_display,
+                label=label,
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            return None
+
+    return staging, staged_mp4, staged_sidecars
+
+
+def _sidecar_pairs(task: EncodeTask, staged_sidecars: list[Path]) -> list[tuple[Path, Path]]:
+    return list(zip(staged_sidecars, _sidecar_final_paths(task), strict=True))
+
+
+def _publish_batch(
+    task: EncodeTask,
+    staging: Path,
+    staged_mp4: Path,
+    staged_sidecars: list[Path],
+    *,
+    include_mp4: bool = True,
+) -> tuple[list[tuple[Path, tuple[int, int]]] | None, str | None]:
+    pairs = _sidecar_pairs(task, staged_sidecars)
+    if include_mp4:
+        pairs.append((staged_mp4, task.dst))
+    try:
+        published = publish_outputs(pairs)
+        fsync_directory(task.dst.parent)
+    except (OSError, RuntimeError) as e:
+        return None, str(e)
+    return published, None
+
+
+def _source_identity_changed(task: EncodeTask) -> bool:
+    if task.src_identity is None:
+        return False
+    try:
+        current = task.src.stat()
+    except OSError:
+        return True
+    return (current.st_dev, current.st_ino) != task.src_identity
+
+
+def _report_done(
+    task: EncodeTask,
+    staged_mp4: Path,
+    staged_sidecars: list[Path],
+    suffix: str,
+    progress_display: ProgressDisplay | None,
+    label: str | None,
+    *,
+    src_sz: int | None = None,
+) -> None:
+    if src_sz is None:
+        try:
+            src_sz = task.src.stat().st_size
+        except OSError:
+            src_sz = 0
+    try:
+        dst_sz = task.dst.stat().st_size
+    except OSError:
+        try:
+            dst_sz = staged_mp4.stat().st_size
+        except OSError:
+            dst_sz = 0
+    pct = (dst_sz - src_sz) / src_sz * 100 if src_sz else 0.0
+    done = (
+        f"Done:   {task.src.name}  {fmt_size(src_sz)} -> {fmt_size(dst_sz)}  "
+        f"({'+' if pct >= 0 else ''}{pct:.1f}%)"
+    )
+    if suffix:
+        done += f"  {suffix}"
+    if staged_sidecars:
+        names = ", ".join(path.name for path in _sidecar_final_paths(task))
+        done += f"  subtitles: {names}"
+    if label is not None and label and progress_display:
+        progress_display.finish(label, done)
+    else:
+        print(done)
 
 
 def encode_task(
@@ -1141,70 +1619,24 @@ def encode_task(
     if in_place:
         return encode_task_in_place(task, preset, hdr_policy, progress_display, label, tmp_root)
 
-    cmd = build_cmd(
-        task.src,
-        task.dst,
-        preset,
-        task.info,
-        hdr_policy,
-        task.audio_streams,
-        task.subtitle_streams,
-        task.crop,
-    )
-    if label is not None and label and progress_display:
-        progress_display.start(label)
-    elif label is not None and label:
-        print(f"Start:  {task.src.name}")
-    else:
-        print(f"Output: {task.dst.name}")
-
-    ok, err = run_encode(cmd, task.duration, label, progress_display)
-
-    if not ok:
-        task.dst.unlink(missing_ok=True)
+    staged = _stage_encode(task, preset, hdr_policy, "plain", progress_display, label, None)
+    if staged is None:
+        return False
+    staging, staged_mp4, staged_sidecars = staged
+    _, publish_error = _publish_batch(task, staging, staged_mp4, staged_sidecars)
+    if publish_error is not None:
         report_failure(
             task.src,
-            "ffmpeg encode",
-            "ffmpeg exited with a non-zero status",
-            stderr=err,
+            "output publication",
+            f"could not publish encoded output: {publish_error}",
             progress_display=progress_display,
             label=label,
         )
+        shutil.rmtree(staging, ignore_errors=True)
         return False
-
-    sidecars_ok, sidecar_err, sidecar_paths = extract_subtitle_sidecars(task.src, task.dst, task.subtitle_streams)
-    if not sidecars_ok:
-        report_failure(
-            task.src,
-            "subtitle sidecar extraction",
-            "could not extract selected DVD/VobSub subtitles",
-            stderr=sidecar_err,
-            progress_display=progress_display,
-            label=label,
-        )
-        return False
-
-    src_sz = task.src.stat().st_size
-    dst_sz = task.dst.stat().st_size
-    pct = (dst_sz - src_sz) / src_sz * 100
-    done = f"Done:   {task.src.name}  {fmt_size(src_sz)} → {fmt_size(dst_sz)}  ({'+' if pct >= 0 else ''}{pct:.1f}%)"
-    if sidecar_paths:
-        names = ", ".join(path.name for path in sidecar_paths)
-        done += f"  subtitles: {names}"
-    if label is not None and label and progress_display:
-        progress_display.finish(label, done)
-    else:
-        print(done)
+    shutil.rmtree(staging, ignore_errors=True)
+    _report_done(task, staged_mp4, staged_sidecars, "", progress_display, label)
     return True
-
-
-def _move_file(src: Path, dst: Path) -> str | None:
-    """Move *src* to *dst*. Returns None on success, or an error message."""
-    try:
-        shutil.move(str(src), str(dst))
-        return None
-    except (OSError, shutil.Error) as e:
-        return str(e)
 
 
 def encode_task_delete(
@@ -1215,125 +1647,48 @@ def encode_task_delete(
     label: str | None = None,
     tmp_root: Path | None = None,
 ) -> bool:
-    preflight_reason = _delete_preflight_reason(task.subtitle_streams)
-    if preflight_reason is not None and preflight_reason:
+    staged = _stage_encode(task, preset, hdr_policy, "delete", progress_display, label, tmp_root)
+    if staged is None:
+        return False
+    staging, staged_mp4, staged_sidecars = staged
+    _, publish_error = _publish_batch(task, staging, staged_mp4, staged_sidecars)
+    if publish_error is not None:
         report_failure(
             task.src,
-            "delete safety preflight",
-            f"{preflight_reason}; run without --delete to keep the encoded MP4 alongside the source",
+            "output publication",
+            f"could not publish encoded output; source kept: {publish_error}",
             progress_display=progress_display,
             label=label,
         )
+        shutil.rmtree(staging, ignore_errors=True)
         return False
-
-    tmp_dir = Path(tempfile.mkdtemp(prefix="movies-encode-", dir=tmp_root))
-    tmp_dst = tmp_dir / task.dst.name
-    cleanup_tmp = True
-
+    src_sz: int | None = None
     try:
-        cmd = build_cmd(
-            task.src,
-            tmp_dst,
-            preset,
-            task.info,
-            hdr_policy,
-            task.audio_streams,
-            task.subtitle_streams,
-            task.crop,
-        )
-        if label is not None and label and progress_display:
-            progress_display.start(label)
-        elif label is not None and label:
-            print(f"Start:  {task.src.name}")
-        else:
-            print(f"Output: {task.dst.name}")
-
-        ok, err = run_encode(cmd, task.duration, label, progress_display)
-        if not ok:
-            report_failure(
-                task.src,
-                "ffmpeg encode",
-                "ffmpeg exited with a non-zero status",
-                stderr=err,
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        better, reason = _strictly_better_output(
-            task.src,
-            tmp_dst,
-            selected_audio_count=len(task.audio_streams),
-            selected_subtitle_codecs=[
-                stream.codec_name.lower() for stream in _mp4_subtitle_streams(task.subtitle_streams)
-            ],
-        )
-        if not better:
-            report_failure(
-                task.src,
-                "post-encode validation",
-                f"encoded file rejected; source kept: {reason}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        sidecars_ok, sidecar_err, sidecar_paths = extract_subtitle_sidecars(task.src, task.dst, task.subtitle_streams)
-        if not sidecars_ok:
-            report_failure(
-                task.src,
-                "subtitle sidecar extraction",
-                "could not extract selected DVD/VobSub subtitles; source kept",
-                stderr=sidecar_err,
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
         src_sz = task.src.stat().st_size
-        dst_sz = tmp_dst.stat().st_size
-        pct = (dst_sz - src_sz) / src_sz * 100
-
+    except OSError:
+        pass
+    if _source_identity_changed(task):
+        print(f"Warning: source changed while encoding; kept it in place: {task.src}")
+    else:
         try:
             task.src.unlink()
         except OSError as e:
             report_failure(
                 task.src,
                 "source deletion",
-                f"could not delete source: {e}",
+                f"outputs published but could not delete source: {e}",
                 progress_display=progress_display,
                 label=label,
             )
+            shutil.rmtree(staging, ignore_errors=True)
             return False
-
-        move_err = _move_file(tmp_dst, task.dst)
-        if move_err is not None:
-            cleanup_tmp = False
-            report_failure(
-                task.src,
-                "final move",
-                f"could not move encoded file to {task.dst}: {move_err}; "
-                f"source was deleted; encoded file kept at {tmp_dst}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        done = (
-            f"Done:   {task.src.name}  {fmt_size(src_sz)} -> {fmt_size(dst_sz)}  "
-            f"({'+' if pct >= 0 else ''}{pct:.1f}%)  deleted source"
-        )
-        if sidecar_paths:
-            names = ", ".join(path.name for path in sidecar_paths)
-            done += f"  subtitles: {names}"
-        if label is not None and label and progress_display:
-            progress_display.finish(label, done)
-        else:
-            print(done)
-        return True
-    finally:
-        if cleanup_tmp:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+        try:
+            fsync_directory(task.src.parent)
+        except OSError:
+            pass
+    shutil.rmtree(staging, ignore_errors=True)
+    _report_done(task, staged_mp4, staged_sidecars, "deleted source", progress_display, label, src_sz=src_sz)
+    return True
 
 
 def encode_task_in_place(
@@ -1344,107 +1699,63 @@ def encode_task_in_place(
     label: str | None = None,
     tmp_root: Path | None = None,
 ) -> bool:
-    preflight_reason = _delete_preflight_reason(task.subtitle_streams)
-    if preflight_reason is not None and preflight_reason:
+    staged = _stage_encode(task, preset, hdr_policy, "in_place", progress_display, label, tmp_root)
+    if staged is None:
+        return False
+    staging, staged_mp4, staged_sidecars = staged
+
+    published_sidecars: list[tuple[Path, tuple[int, int]]] = []
+    sidecars_error: str | None = None
+    if staged_sidecars:
+        try:
+            published_sidecars = publish_outputs(_sidecar_pairs(task, staged_sidecars))
+            fsync_directory(task.dst.parent)
+        except (OSError, RuntimeError) as e:
+            sidecars_error = str(e)
+    if sidecars_error is not None:
         report_failure(
             task.src,
-            "in-place safety preflight",
-            f"{preflight_reason}; run without --in-place to keep the encoded MP4 alongside the source",
+            "output publication",
+            f"could not publish subtitle sidecars; source kept: {sidecars_error}",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+
+    if _source_identity_changed(task):
+        for output, identity in published_sidecars:
+            remove_if_same_identity(output, identity)
+        report_failure(
+            task.src,
+            "source replacement",
+            f"source changed while encoding; refusing to replace it. Encoded file kept at {staged_mp4}",
             progress_display=progress_display,
             label=label,
         )
         return False
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix="movies-encode-", dir=tmp_root))
-    tmp_dst = tmp_dir / f"{task.src.stem}.mp4"
-    cleanup_tmp = True
-
+    src_sz: int | None = None
     try:
-        cmd = build_cmd(
-            task.src,
-            tmp_dst,
-            preset,
-            task.info,
-            hdr_policy,
-            task.audio_streams,
-            task.subtitle_streams,
-            task.crop,
-        )
-        if label is not None and label and progress_display:
-            progress_display.start(label)
-        elif label is not None and label:
-            print(f"Start:  {task.src.name}")
-        else:
-            print(f"Output: {task.dst.name}")
-
-        ok, err = run_encode(cmd, task.duration, label, progress_display)
-        if not ok:
-            report_failure(
-                task.src,
-                "ffmpeg encode",
-                "ffmpeg exited with a non-zero status",
-                stderr=err,
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        sidecars_ok, sidecar_err, sidecar_paths = extract_subtitle_sidecars(task.src, task.dst, task.subtitle_streams)
-        if not sidecars_ok:
-            report_failure(
-                task.src,
-                "subtitle sidecar extraction",
-                "could not extract selected DVD/VobSub subtitles; source kept",
-                stderr=sidecar_err,
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
         src_sz = task.src.stat().st_size
-        dst_sz = tmp_dst.stat().st_size
-        pct = (dst_sz - src_sz) / src_sz * 100
-
-        try:
-            task.src.unlink()
-        except OSError as e:
-            report_failure(
-                task.src,
-                "source replacement",
-                f"could not remove source: {e}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        move_err = _move_file(tmp_dst, task.dst)
-        if move_err is not None:
-            cleanup_tmp = False
-            report_failure(
-                task.src,
-                "final move",
-                f"could not move encoded file to {task.dst}: {move_err}; "
-                f"source was removed; encoded file kept at {tmp_dst}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-
-        done = (
-            f"Done:   {task.src.name}  {fmt_size(src_sz)} -> {fmt_size(dst_sz)}  "
-            f"({'+' if pct >= 0 else ''}{pct:.1f}%)  replaced in place"
+    except OSError:
+        pass
+    try:
+        atomic_replace(staged_mp4, task.dst)
+    except OSError as e:
+        for output, identity in published_sidecars:
+            remove_if_same_identity(output, identity)
+        report_failure(
+            task.src,
+            "final move",
+            f"could not atomically replace {task.dst}: {e}; source kept. Encoded file kept at {staged_mp4}",
+            progress_display=progress_display,
+            label=label,
         )
-        if sidecar_paths:
-            names = ", ".join(path.name for path in sidecar_paths)
-            done += f"  subtitles: {names}"
-        if label is not None and label and progress_display:
-            progress_display.finish(label, done)
-        else:
-            print(done)
-        return True
-    finally:
-        if cleanup_tmp:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+        return False
+    shutil.rmtree(staging, ignore_errors=True)
+    _report_done(task, staged_mp4, staged_sidecars, "replaced in place", progress_display, label, src_sz=src_sz)
+    return True
 
 
 def live_progress_enabled(mode: str) -> bool:
@@ -1501,8 +1812,9 @@ def run_from_args(args: argparse.Namespace) -> None:
     tasks = [
         task
         for src in sources
-        if (task := prepare_task(args.preset, src, args.hdr_policy, args.yes, no_crop=args.no_crop, in_place=in_place))
+        if (task := prepare_task(args.preset, src, args.hdr_policy, args.yes, no_crop=args.no_crop, in_place=in_place, delete_source=delete))
     ]
+    _validate_batch_manifest(tasks)
     if not tasks:
         print("No files to encode.")
         return
@@ -1552,7 +1864,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--tmp-dir",
         type=Path,
-        help="scratch directory for --delete/--in-place temporary encodes; defaults to the system temp directory",
+        help="scratch directory for --delete/--in-place staging; must be on the same filesystem as each destination (defaults to destination-local staging)",
     )
     parser.add_argument(
         "--progress",

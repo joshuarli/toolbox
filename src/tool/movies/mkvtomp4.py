@@ -18,13 +18,13 @@ and extractions.
 """
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from tool.movies.probe import ProbeStream, ffprobe, is_image_video_stream
+from tool.movies.publish import publish_outputs
 
 # ── codec support matrices for MP4 remux ────────────────────────────────
 
@@ -337,80 +337,6 @@ def _do_extractions(src: Path, extract_streams: list[ReportEntry], dest: Path) -
     return outputs
 
 
-def _remove_if_same_identity(output: Path, identity: tuple[int, int]) -> None:
-    try:
-        current = os.stat(output, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    if (current.st_dev, current.st_ino) == identity:
-        try:
-            os.unlink(output)
-        except FileNotFoundError:
-            # Another actor already removed this path, so there is nothing to clean.
-            pass
-
-
-def _copy_exclusive(staged: Path, output: Path) -> tuple[int, int]:
-    """Copy a staged file into a newly-created path when hard links are unavailable."""
-    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-    created = os.fstat(fd)
-    identity = (created.st_dev, created.st_ino)
-    try:
-        with staged.open("rb") as source, os.fdopen(fd, "wb", closefd=False) as target:
-            shutil.copyfileobj(source, target)
-            target.flush()
-            os.fsync(fd)
-    except BaseException:
-        try:
-            _remove_if_same_identity(output, identity)
-        finally:
-            os.close(fd)
-        raise
-    else:
-        try:
-            os.close(fd)
-        except OSError:
-            _remove_if_same_identity(output, identity)
-            raise
-        return identity
-
-
-def _publish_one(staged: Path, output: Path) -> tuple[int, int]:
-    """Publish one staged file without replacing an existing output."""
-    staged_stat = staged.stat()
-    identity = (staged_stat.st_dev, staged_stat.st_ino)
-    try:
-        os.link(staged, output)
-    except FileExistsError as e:
-        raise FileExistsError(f"output already exists: {output}") from e
-    except OSError:
-        try:
-            return _copy_exclusive(staged, output)
-        except FileExistsError as e:
-            raise FileExistsError(f"output already exists: {output}") from e
-    return identity
-
-
-def _publish_outputs(staged_outputs: list[tuple[Path, Path]]) -> None:
-    """Publish staged outputs without replacing files that appeared meanwhile."""
-    published: list[tuple[Path, tuple[int, int]]] = []
-    try:
-        for staged, output in staged_outputs:
-            identity = _publish_one(staged, output)
-            published.append((output, identity))
-    except OSError as publish_error:
-        cleanup_errors: list[OSError] = []
-        for output, identity in reversed(published):
-            try:
-                _remove_if_same_identity(output, identity)
-            except OSError as e:
-                cleanup_errors.append(e)
-        if cleanup_errors:
-            details = "; ".join(str(e) for e in cleanup_errors)
-            raise RuntimeError(f"output publication failed: {publish_error}; cleanup failed: {details}") from publish_error
-        raise
-
-
 # ── public entry point ──────────────────────────────────────────────────
 
 
@@ -470,7 +396,7 @@ def run(path: Path, *, apply: bool = False, dest: str | None = None) -> None:
             staged_remux = _do_remux(path, mp4_streams, stage_dir)
             staged_sidecars = _do_extractions(path, extract_streams, stage_dir) if extract_streams else []
             staged_outputs = [(staged_remux, out), *zip(staged_sidecars, sidecar_paths, strict=True)]
-            _publish_outputs(staged_outputs)
+            publish_outputs(staged_outputs)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         sys.exit(f"Error: {e}")
 

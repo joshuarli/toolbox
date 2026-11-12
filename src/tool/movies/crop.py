@@ -40,6 +40,23 @@ def _valid_crop(rect: CropRect, source_width: int, source_height: int) -> bool:
     )
 
 
+def _rect_contains(outer: CropRect, inner: CropRect) -> bool:
+    return (
+        inner.x >= outer.x
+        and inner.y >= outer.y
+        and inner.x + inner.width <= outer.x + outer.width
+        and inner.y + inner.height <= outer.y + outer.height
+    )
+
+
+def _union_rect(rects: list[CropRect]) -> CropRect:
+    x0 = min(rect.x for rect in rects)
+    y0 = min(rect.y for rect in rects)
+    x1 = max(rect.x + rect.width for rect in rects)
+    y1 = max(rect.y + rect.height for rect in rects)
+    return CropRect(x1 - x0, y1 - y0, x0, y0)
+
+
 def select_crop(
     candidates: list[CropRect],
     source_width: int,
@@ -57,6 +74,12 @@ def select_crop(
         return None
     if winner == CropRect(source_width, source_height, 0, 0):
         return None
+    exceeding = [rect for rect in valid if not _rect_contains(winner, rect)]
+    if len(exceeding) >= 2:
+        union = _union_rect([winner, *exceeding])
+        if union == CropRect(source_width, source_height, 0, 0):
+            return None
+        return union
     return winner
 
 
