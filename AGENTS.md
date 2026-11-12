@@ -9,9 +9,9 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 ## Invariants
 
 - `sd` runs only on physical removable or external whole disks on macOS 26+; a full run erases the target and leaves it unmounted.
-- `movies encode --delete` requires its heuristic score gate; `--in-place` intentionally does not. Current preservation defects are in [TODO.md](TODO.md).
+- `movies encode --delete` requires its heuristic score gate; `--in-place` intentionally does not. Destructive modes stage on the destination filesystem, validate structure before publishing, and never unlink the source before its replacement is committed.
 - `rename` and `mkvtomp4` default to dry-run.
-- `music tag` keeps the selected recording and release/medium/track identity when supplied; `tags.py` alone maps metadata to disk formats and only updates populated fields.
+- `music tag` keeps the selected recording and release/medium/track identity when supplied; `tags.py` alone maps metadata to disk formats. Writes are populated-field patches, with the narrow exception that an explicit identity transition also clears dependent identity the selection does not establish.
 
 ## Topic docs
 

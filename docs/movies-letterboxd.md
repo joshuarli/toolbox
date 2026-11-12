@@ -22,4 +22,4 @@ Prefix commands with `uv run tool movies`. Use command help for crawl concurrenc
 
 [scraper.py](../src/tool/movies/scraper.py) creates and migrates the schema. Some detail columns contain compressed JSON; legacy year values may be text. [search.py](../src/tool/movies/search.py) owns the CLI search and its dirty-index tracking.
 
-The web server maintains a separate person cache and another writer for the same FTS table. Its search index can remain stale after edits, even across a restart. The crawl's current claimed-work bookkeeping can also prevent a drained crawl from finishing. These defects are tracked in [TODO.md](../TODO.md); persisted enriched rows are retained across runs.
+The web server shares the CLI's FTS index and checks its dirty marker on each search, applying the popularity filter at query time. The person index rebuilds automatically when the enriched movie set changes. The crawl tracks attempted, in-flight, and retry-deferred work separately, so failed films stay resumable for the next run without blocking a drained graph from finishing. Persisted enriched rows are retained across runs.
