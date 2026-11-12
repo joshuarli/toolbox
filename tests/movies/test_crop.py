@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from tool.movies.crop import CropRect, detect_crop, parse_cropdetect, select_crop
+
 from .conftest import ffmpeg_names
 
 

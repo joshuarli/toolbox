@@ -33,7 +33,7 @@ class Cover:
 
 
 def _uuid(value: str | None) -> str | None:
-    if not value:
+    if not bool(value):
         return None
     try:
         return str(UUID(value))
@@ -67,8 +67,8 @@ def fetch_cover(
         raise ValueError(f"unsupported cover size: {size}")
     release = _uuid(release_id)
     group = _uuid(group_id) if group_fallback else None
-    attempts = [("release", release)] if release else []
-    if group:
+    attempts = [("release", release)] if release is not None else []
+    if group is not None:
         attempts.append(("release-group", group))
 
     for kind, mbid in attempts:

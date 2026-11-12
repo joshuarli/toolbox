@@ -60,7 +60,7 @@ include = ["src"]
 
 [tool.ty.rules]
 all = "error"
-unresolved-import = "ignore"
+import-not-found = "ignore"
 
 [tool.ruff]
 target-version = "py315"

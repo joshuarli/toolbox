@@ -64,7 +64,8 @@ def _filename_identity(filepath: str) -> tuple[str, str] | None:
         return None
     title = _DOWNLOAD_ID_RE.sub("", match["title"]).strip()
     artist = match["artist"].strip()
-    if not (title and artist):
+    assert isinstance(artist, str)
+    if title == "" or artist == "":
         return None
     return title, artist
 
@@ -344,7 +345,7 @@ def autotag_match(filepath: str) -> AutotagMatch | None:
     if selected is None:
         selected, duration_delta = _name_search(current, duration)
         method = "name"
-    if selected is None and not (current.title and current.artist):
+    if selected is None and not (bool(current.title) and bool(current.artist)):
         parsed = _filename_identity(filepath)
         if parsed is not None:
             title, artist = parsed
