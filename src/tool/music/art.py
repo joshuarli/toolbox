@@ -14,6 +14,7 @@ from tool.music.api.coverart import (
     fetch_cover,
 )
 from tool.music.artwork import embed_art, has_embedded_art
+from tool.music.metadata import Metadata
 from tool.music.scan import collect_files
 from tool.music.tags import is_writable, read_tags
 
@@ -32,7 +33,7 @@ def configure_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-group-fallback", action="store_true", help="do not borrow cover art from another release in the group")
 
 
-def _ident(meta, *, group_fallback: bool) -> tuple[str | None, str | None]:
+def _ident(meta: Metadata, *, group_fallback: bool) -> tuple[str | None, str | None]:
     return (meta.musicbrainz_albumid, meta.musicbrainz_releasegroupid if group_fallback else None)
 
 
@@ -46,12 +47,12 @@ def run(args: argparse.Namespace) -> None:
     # A sidecar is shared by a whole directory. Never guess when multiple editions coexist.
     releases: dict[Path, set[tuple[str, str]]] = defaultdict(set)
     for path, _, meta in entries:
-        if meta.musicbrainz_albumid:
+        if bool(meta.musicbrainz_albumid):
             releases[path.parent].add(("release", meta.musicbrainz_albumid))
-        elif meta.musicbrainz_releasegroupid:
+        elif bool(meta.musicbrainz_releasegroupid):
             releases[path.parent].add(("release-group", meta.musicbrainz_releasegroupid))
 
-    cache: dict[tuple[str | None, str | None], Cover | None | CoverArtError] = {}
+    cache: dict[tuple[str | None, str | None], Cover | CoverArtError | None] = {}
     finished_dirs: set[Path] = set()
     written = missing = skipped = errors = planned = 0
     for path, display, meta in entries:
@@ -80,7 +81,7 @@ def run(args: argparse.Namespace) -> None:
                 skipped += 1
                 continue
 
-        if not release and not group:
+        if not bool(release) and not bool(group):
             print(f"skip  {display}: no release/release-group MBID (run music tag/resolve)")
             skipped += 1
             continue

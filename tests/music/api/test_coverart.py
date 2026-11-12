@@ -51,16 +51,20 @@ def test_group_without_release():
 
 
 def test_bad_id_does_not_make_request():
-    with patch.object(coverart, "_get") as fetch:
-        with pytest.raises(coverart.InvalidMusicBrainzIdError, match="invalid MusicBrainz ID"):
-            coverart.fetch_cover("../../etc/passwd", None)
+    with (
+        patch.object(coverart, "_get") as fetch,
+        pytest.raises(coverart.InvalidMusicBrainzIdError, match="invalid MusicBrainz ID"),
+    ):
+        coverart.fetch_cover("../../etc/passwd", None)
     fetch.assert_not_called()
 
 
 def test_nonimage_is_error_not_missing():
-    with patch.object(coverart, "_get", return_value=b"<html>error</html>"):
-        with pytest.raises(coverart.CoverArtError, match="non-image"):
-            coverart.fetch_cover(_RELEASE, _GROUP)
+    with (
+        patch.object(coverart, "_get", return_value=b"<html>error</html>"),
+        pytest.raises(coverart.CoverArtError, match="non-image"),
+    ):
+        coverart.fetch_cover(_RELEASE, _GROUP)
 
 
 def test_get_handles_404_and_503_without_confusing_them():

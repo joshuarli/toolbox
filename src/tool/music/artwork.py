@@ -75,7 +75,7 @@ def embed_art(path: str, data: bytes, mime: str, *, force: bool = False) -> bool
             audio.add_tags()
         fmt = MP4Cover.FORMAT_JPEG if mime == "image/jpeg" else MP4Cover.FORMAT_PNG
         audio.tags["covr"] = [MP4Cover(data, imageformat=fmt)]
-    elif isinstance(audio, _OGG_TYPES):
+    else:
         if audio.tags is None:
             audio.add_tags()
         retained = []

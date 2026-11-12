@@ -184,7 +184,9 @@ def test_cli_invalid_mbid_is_skipped(flac_file, capsys):
 
 def test_cli_network_errors_exit_nonzero(flac_file):
     _album(Path(flac_file))
-    with patch("tool.music.art.fetch_cover", side_effect=CoverArtError("HTTP 503")):
-        with pytest.raises(SystemExit) as ex:
-            art.run(_args(flac_file))
+    with (
+        patch("tool.music.art.fetch_cover", side_effect=CoverArtError("HTTP 503")),
+        pytest.raises(SystemExit) as ex,
+    ):
+        art.run(_args(flac_file))
     assert ex.value.code == 1

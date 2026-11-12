@@ -29,14 +29,14 @@ from tool.music.ui import bold, colored
 
 def folder_album(metas: list[Metadata]) -> tuple[str, str] | None:
     """The folder's album title and artist, or None when the tags disagree or are absent."""
-    albums = Counter(meta.album for meta in metas if meta.album)
+    albums = Counter(meta.album for meta in metas if bool(meta.album))
     if len({normalize(album) for album in albums}) != 1:
         return None
-    artists = Counter(meta.albumartist for meta in metas if meta.albumartist)
+    artists = Counter(meta.albumartist for meta in metas if bool(meta.albumartist))
     if len({normalize(artist) for artist in artists}) > 1:
         return None
     if not artists:
-        artists = Counter(meta.artist for meta in metas if meta.artist)
+        artists = Counter(meta.artist for meta in metas if bool(meta.artist))
         if len({normalize(artist) for artist in artists}) != 1:
             return None
     if not albums or not artists:
@@ -80,7 +80,7 @@ def choose_edition(
     partial = not kept
     if partial:
         kept = matching_releases(album, size, hits, at_least=True)
-    groups = {hit.group_id for hit in kept if hit.group_id}
+    groups = {hit.group_id for hit in kept if bool(hit.group_id)}
     if len(groups) != 1:
         return None
     return min(kept, key=lambda hit: preference(folder, Candidate(1.0, _release_meta(hit)))), partial
@@ -122,14 +122,14 @@ def map_tracks(
         if len(set(wanted)) == len(wanted):
             pairs = [(meta, by_position.get(key)) for meta, key in zip(metas, wanted, strict=True)]
             if agreed(pairs):
-                return [track for _, track in pairs]
+                return [track for _, track in pairs if track is not None]
     if all(meta.tracknumber for meta in metas) and len({track.disc_number for track in tracks}) == 1:
         by_number = {track.track_number: track for track in tracks}
         wanted = [meta.tracknumber for meta in metas]
         if len(set(wanted)) == len(wanted):
             pairs = [(meta, by_number.get(number)) for meta, number in zip(metas, wanted, strict=True)]
             if agreed(pairs):
-                return [track for _, track in pairs]
+                return [track for _, track in pairs if track is not None]
     return None
 
 
@@ -147,8 +147,8 @@ def _selection(meta: Metadata, track: ReleaseTrack, summary: ReleaseSummary) -> 
 
 
 def _describe(summary: ReleaseSummary) -> str:
-    media = ", ".join(name for name in summary.media if name)
-    edition = " · ".join(part for part in (summary.date, summary.country, media) if part)
+    media = ", ".join(name for name in summary.media if bool(name))
+    edition = " · ".join(part for part in (summary.date, summary.country, media) if bool(part))
     return f"[{summary.title}" + (f" · {edition}" if edition else "") + "]"
 
 
