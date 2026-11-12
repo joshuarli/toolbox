@@ -54,6 +54,61 @@ def test_select_crop_rejects_out_of_bounds_geometry() -> None:
     assert select_crop([invalid] * 9, 720, 480) is None
 
 
+def test_select_crop_vetoes_modal_crop_contradicted_by_full_frame_observations() -> None:
+    crop = CropRect(width=320, height=120, x=0, y=30)
+    full = CropRect(width=320, height=180, x=0, y=0)
+
+    assert select_crop([crop] * 30 + [full] * 6, 320, 180) is None
+
+
+def test_select_crop_widens_modal_crop_to_cover_larger_observations() -> None:
+    crop = CropRect(width=320, height=120, x=0, y=30)
+    expanded = CropRect(width=320, height=150, x=0, y=15)
+
+    assert select_crop([crop] * 30 + [expanded] * 6, 320, 180) == CropRect(width=320, height=150, x=0, y=15)
+
+
+def test_select_crop_keeps_modal_crop_when_expansion_is_isolated() -> None:
+    crop = CropRect(width=640, height=360, x=40, y=60)
+    outlier = CropRect(width=640, height=400, x=40, y=40)
+
+    assert select_crop([crop] * 18 + [outlier], 720, 480) == crop
+
+
+@pytest.mark.skipif(not _has_lavfi() or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi demuxer and libx264 encoder required")
+def test_detect_crop_keeps_expanded_scenes_in_mixed_aspect_video(tmp_path: Path) -> None:
+    path = tmp_path / "mixed-aspect.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=duration=8:size=640x360:rate=24,pad=w=640:h=480:x=0:y=60:color=black",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=duration=4:size=640x480:rate=24",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1[v]",
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+    )
+
+    assert detect_crop(path, 12.0, 640, 480, samples=12, frames_per_sample=3) is None
+
+
 @pytest.mark.skipif(not _has_lavfi() or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi demuxer and libx264 encoder required")
 def test_detect_crop_finds_fixed_black_borders(tmp_path: Path) -> None:
     path = tmp_path / "bordered.mp4"

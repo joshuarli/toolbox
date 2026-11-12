@@ -554,19 +554,52 @@ class EncodingTests(unittest.TestCase):
         assert f"0:{info.subtitle_streams[0].index}" not in cmd
 
     def test_extract_subtitle_sidecars_uses_matroska_muxer(self) -> None:
+        src = self.work / "Summer Palace.mkv"
+        src.write_bytes(b"source")
+        dst = self.work / "Summer Palace.mp4"
         stream = probe.ProbeStream(index=3, codec_type="subtitle", codec_name="dvd_subtitle", tags={"language": "dut"})
+        sidecar_info = probe.ProbeInfo(streams=[stream], format=probe.ProbeFormat(duration=1.0))
 
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run_mock:
-            ok, err, outputs = encode.extract_subtitle_sidecars(
-                Path("Summer Palace.mkv"), Path("Summer Palace.mp4"), [stream]
-            )
+        def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess:
+            Path(cmd[-1]).write_bytes(b"sidecar")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            mock.patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
+            mock.patch.object(encode.probe, "ffprobe", return_value=sidecar_info),
+        ):
+            ok, err, outputs = encode.extract_subtitle_sidecars(src, dst, [stream])
 
         assert ok
         assert err == ""
-        assert outputs == [Path("Summer Palace.s3.dut.mks")]
+        assert outputs == [self.work / "Summer Palace.s3.dut.mks"]
+        assert outputs[0].read_bytes() == b"sidecar"
         cmd = run_mock.call_args.args[0]
         assert cmd[cmd.index("-map") + 1] == "0:3"
         assert cmd[cmd.index("-f") + 1] == "matroska"
+
+    def test_extract_subtitle_sidecars_keeps_preexisting_sidecar(self) -> None:
+        src = self.work / "Summer Palace.mkv"
+        src.write_bytes(b"source")
+        dst = self.work / "Summer Palace.mp4"
+        preexisting = self.work / "Summer Palace.s3.dut.mks"
+        preexisting.write_bytes(b"keep this file")
+        stream = probe.ProbeStream(index=3, codec_type="subtitle", codec_name="dvd_subtitle", tags={"language": "dut"})
+        sidecar_info = probe.ProbeInfo(streams=[stream], format=probe.ProbeFormat(duration=1.0))
+
+        def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess:
+            Path(cmd[-1]).write_bytes(b"new sidecar")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            mock.patch.object(subprocess, "run", side_effect=fake_run),
+            mock.patch.object(encode.probe, "ffprobe", return_value=sidecar_info),
+        ):
+            ok, err, _outputs = encode.extract_subtitle_sidecars(src, dst, [stream])
+
+        assert not ok
+        assert err
+        assert preexisting.read_bytes() == b"keep this file"
 
     def test_strictly_better_allows_subrip_to_mov_text_conversion(self) -> None:
         src_quality = encode.FileQuality(

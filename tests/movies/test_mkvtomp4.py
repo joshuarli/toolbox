@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tool.movies import mkvtomp4
+from tool.movies import mkvtomp4, publish
 from tool.movies.probe import ProbeStream
 
 from .conftest import FIXTURE_DIR
@@ -299,9 +299,9 @@ def test_output_publication_falls_back_when_hard_links_are_unsupported(monkeypat
     def no_hard_links(*_args) -> None:
         raise OSError(errno.EOPNOTSUPP, "hard links are not supported")
 
-    monkeypatch.setattr(mkvtomp4.os, "link", no_hard_links)
+    monkeypatch.setattr(publish.os, "link", no_hard_links)
 
-    mkvtomp4._publish_outputs([(staged, output)])
+    publish.publish_outputs([(staged, output)])
 
     assert output.read_bytes() == b"remuxed video"
 
@@ -313,6 +313,6 @@ def test_output_publication_falls_back_when_hard_links_are_unsupported(monkeypat
     other_staged.write_bytes(b"replacement")
     partial_staged.write_bytes(b"first output")
     with pytest.raises(FileExistsError, match="output already exists"):
-        mkvtomp4._publish_outputs([(partial_staged, partial), (other_staged, existing)])
+        publish.publish_outputs([(partial_staged, partial), (other_staged, existing)])
     assert not partial.exists()
     assert existing.read_bytes() == b"keep this file"
