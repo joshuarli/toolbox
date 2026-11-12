@@ -7,15 +7,6 @@ Next: 26
 
 
 
-### TOOL-21 · P2 · Loudnorm treats a residual offset as the source normalization gain
-
-- **Area:** Errors
-- **Where:** `src/tool/movies/loudnorm.py:32`, `src/tool/movies/loudnorm.py:71`, `src/tool/movies/loudnorm.py:107`, `src/tool/movies/loudnorm.py:169`, `tests/movies/test_loudnorm.py:36`
-- **Problem:** measure_gain returns FFmpeg target_offset as the entire gain for the original signal, and normalize treats a near-zero value as already normalized. A real five-second WAV generated with `sine=frequency=1000:duration=5,volume=0.01` measured -61.05 LUFS while target_offset was +0.03 dB. Actual normalize printed target -16 LUFS and 'Already at target loudness', then emitted no output. The mocked happy-path test assumes target_offset happens to equal desired gain and misses this boundary.
-- **Recommendation:** Use the measured statistics in a genuine second-pass loudnorm filter, or calculate an explicitly peak-limited linear gain from input integrated loudness and true peak. Decide whether to skip from input measurements. Remeasure quiet and loud real outputs against the target and ceiling; follow [FFmpeg's measured-input contract](https://ffmpeg.org/ffmpeg-filters.html#loudnorm).
-- **Fix with:** root-cause
-- **Effort:** S
-
 
 ### TOOL-22 · P2 · Retagging a recording retains incompatible old release identity
 
