@@ -2,45 +2,8 @@ Prefix: TOOL
 Next: 26
 
 # Backlog: tool
-### TOOL-15 · P1 · Destructive encodes remove the source before publishing its replacement
-
-- **Area:** Data
-- **Where:** `src/tool/movies/encode.py:1201`, `src/tool/movies/encode.py:1297`, `src/tool/movies/encode.py:1334`, `src/tool/movies/encode.py:1408`, `src/tool/movies/encode.py:1445`
-- **Problem:** Both --delete and --in-place unlink the original before shutil.move publishes the completed encode. An ordinary move error leaves the original gone and only scratch output; KeyboardInterrupt during move bypasses cleanup_tmp=False, so finally deletes that output too. Proven at c70e261 with the actual destructive functions and real temporary files: mock only run_encode/score acceptance, inject KeyboardInterrupt at shutil.move, and assert that neither original nor any staged file survives. OSError(ENOSPC) instead returns failure with the original absent and one scratch copy remaining.
-- **Recommendation:** Keep the original through publication. Stage on the destination filesystem, including any cross-device copy, and atomically replace in place without a preceding unlink. For --delete, publish required output/sidecars before deleting the source. Exercise interruption and I/O failure at each publication boundary; cleanup must retain the original or a committed replacement.
-- **Fix with:** durable-state
-- **Effort:** M
 
 
-### TOOL-16 · P1 · Encode output collisions overwrite accepted movies and preexisting sidecars
-
-- **Area:** Data
-- **Where:** `src/tool/movies/encode.py:416`, `src/tool/movies/encode.py:1089`, `src/tool/movies/encode.py:1201`, `src/tool/movies/encode.py:1297`, `src/tool/movies/encode.py:1501`
-- **Problem:** All tasks are prepared before execution, but movie.mkv and movie.mp4 map to the same movie-encoded-<preset>.mp4. Actual run_tasks/--delete control flow with real files and mocked encoding/acceptance returned success after deleting both sources and overwriting the first output with the second. Sidecars are also unowned final paths: extraction uses -y and unconditionally unlinks on failure. A real FFmpeg probe precreated output.s3.eng.mks, requested a missing subtitle stream, and observed the preexisting file deleted despite extraction failing. Ordinary-mode collision behavior varies with FFmpeg exit status and is not the basis of the destructive overwrite proof.
-- **Recommendation:** Validate one batch output-path manifest including sidecars before work, reject duplicates, and use atomic no-clobber publication for new outputs. Stage sidecars and remove only artifacts owned by the current operation. Reuse the exclusive-publication and identity-aware rollback patterns in mkvtomp4; cover same-stem sources, paths appearing after preparation, and failed extraction over an existing sidecar.
-- **Fix with:** os-boundaries
-- **Effort:** M
-
-
-### TOOL-17 · P1 · Noninteractive destructive encoding silently discards tracks
-
-- **Area:** Data
-- **Where:** `src/tool/movies/encode.py:382`, `src/tool/movies/encode.py:724`, `src/tool/movies/encode.py:990`, `src/tool/movies/encode.py:1218`, `src/tool/movies/encode.py:1263`
-- **Problem:** Without a terminal, selection silently keeps only the first audio stream and English text subtitles. Destructive preflight receives only that subset, and the validator replaces original expected counts with selected counts. Real end-to-end proof at c70e261: generate four seconds of 640x360/24fps MPEG-2 using testsrc2 and -q:v 2, mux one SRT with language=fra, then run `python -m tool.movies.encode --delete --no-crop --progress plain x265-hq source.mkv` with stdin=/dev/null. Exit 0 reported deleted source; the original disappeared and the output had zero subtitles. Explicit interactive deselection is a separate, intentional user choice.
-- **Recommendation:** Build destructive preservation policy from the complete source inventory. Distinguish explicit discard choices from automatic defaults, preserve required tracks in the container or verified sidecars, and refuse unsupported losses. Add a real-media CLI regression for non-English subtitles and multiple audio tracks. Settle the default policy in the linked RFC.
-- **Fix with:** make-invalid-states-unrepresentable
-- **Effort:** M
-- **Design:** [Destructive encode preservation](docs/rfc/TOOL-17-destructive-encode-preservation.md)
-
-
-### TOOL-18 · P1 · Automatic cropping cuts active picture from variable-aspect films
-
-- **Area:** Data
-- **Where:** `src/tool/movies/crop.py:43`, `src/tool/movies/crop.py:81`, `src/tool/movies/encode.py:497`, `src/tool/movies/encode.py:1111`
-- **Problem:** The detector accepts a 75% modal rectangle even when other valid samples show larger active picture. That crop applies to every frame. Real proof: a 12-second 320x180 video has 30-pixel black borders for ten seconds, then two seconds of full-frame white picture. detect_crop returns 320x120+0+30, and the actual x265 command produces 320x120 throughout, cutting the expanded interval. The actual --in-place CLI also replaced a generated 320x180 MP4 with that cropped output, exit 0. Existing fixed-border/ambiguous-vote tests do not cover a high-consensus crop contradicted by full-frame observations.
-- **Recommendation:** Veto a tighter automatic crop when credible observations show active image beyond it; use conservative shared bounds or no crop on material aspect-ratio disagreement. Retain bounded sampling, geometry validation, and --no-crop. Add a real mixed-aspect fixture proving the expanded scenes survive.
-- **Fix with:** root-cause
-- **Effort:** S
 
 
 ### TOOL-19 · P1 · Autotag deletes originals after accepting unrelated existing outputs
@@ -52,16 +15,6 @@ Next: 26
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-
-### TOOL-20 · P2 · Destructive encode validation does not establish complete media output
-
-- **Area:** Data
-- **Where:** `src/tool/movies/encode.py:94`, `src/tool/movies/encode.py:940`, `src/tool/movies/encode.py:976`, `src/tool/movies/encode.py:1263`, `src/tool/movies/encode.py:1380`
-- **Problem:** FileQuality contains score, bytes/BPP, flags, counts, and subtitle codecs, but no timeline, decode-integrity, or expected geometry/cadence checks. The in-place path relies on encode success without even that probe gate. A real four-second MPEG-2 source and deliberately shortened one-second HEVC candidate passed _strictly_better_output with 'quality score improved 30 -> 95'. This is a proven validator counterexample using a manually shortened candidate, not a claim that a healthy ordinary encode spontaneously truncates. Metadata/efficiency score is insufficient evidence for source removal.
-- **Recommendation:** Add shared structural validation before either destructive mode publishes: selected stream identities, timeline coverage with codec-appropriate tolerances, expected geometry/cadence after declared transforms, and decoding as appropriate. Keep --in-place's intentional exemption from score/size improvement. Use truncated and malformed candidates as negative controls and the linked preservation plan as the source of expected properties.
-- **Fix with:** durable-state
-- **Effort:** M
-- **Design:** [Destructive encode preservation](docs/rfc/TOOL-17-destructive-encode-preservation.md)
 
 
 ### TOOL-21 · P2 · Loudnorm treats a residual offset as the source normalization gain
