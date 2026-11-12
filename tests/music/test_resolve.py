@@ -150,7 +150,7 @@ class TestResolveFile:
         monkeypatch.setattr(resolve, "read_tags", lambda _: meta())
         monkeypatch.setattr(resolve, "release_candidates", lambda _: [candidate()])
         monkeypatch.setattr(resolve, "enrich", lambda m: selected(m))
-        monkeypatch.setattr(resolve, "write_tags", lambda path, m: selected.written.append((path, m)))
+        monkeypatch.setattr(resolve, "write_tags", lambda path, m, **_: selected.written.append((path, m)))
 
         result = resolve.resolve_file("song.flac")
 
@@ -174,7 +174,7 @@ class TestResolveFile:
             ),
         )
         written = []
-        monkeypatch.setattr(resolve, "write_tags", lambda path, m: written.append(path))
+        monkeypatch.setattr(resolve, "write_tags", lambda path, m, **_: written.append(path))
 
         assert resolve.resolve_file("song.flac") is None
         assert written == []

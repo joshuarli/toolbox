@@ -89,7 +89,7 @@ def wire(monkeypatch, tmp_path, metas, hits, tracks, written):
     monkeypatch.setattr(album, "search_releases", lambda a, b: hits)
     monkeypatch.setattr(album, "release_tracklist", lambda s: ReleaseTracklist(s, tracks))
     monkeypatch.setattr(album, "enrich", fake_enrich)
-    monkeypatch.setattr(album, "write_tags", lambda path, m: written.append((Path(path).name, m)))
+    monkeypatch.setattr(album, "write_tags", lambda path, m, **_: written.append((Path(path).name, m)))
 
 
 class TestFolderAlbum:

@@ -8,16 +8,6 @@ Next: 26
 
 
 
-### TOOL-22 · P2 · Retagging a recording retains incompatible old release identity
-
-- **Area:** Data
-- **Where:** `src/tool/music/tag.py:439`, `src/tool/music/tags.py:284`, `src/tool/music/metadata.py:86`
-- **Problem:** A forced selection of a different bare recording writes populated new fields but leaves the previous release, release-group, and release-track IDs. The file then passes is_complete and later automation skips its contradictory identity. Proven through real tag.run, enrichment, Mutagen I/O, and rename on a generated FLAC, with fingerprint/network/UI edges substituted: new recording saved with old release IDs; is_complete=True. Preserving optional user fields is intentional, but preserving dependent identity across an identity change is not coherent.
-- **Recommendation:** Keep patch behavior for same-identity enrichment and unrelated tags; explicitly invalidate incompatible dependent IDs when recording or release changes. Own policy in the tagging operation and clear/write format fields only through tags.py. Add read-back coherence tests and settle the narrow exception to populated-only writes in the linked RFC.
-- **Fix with:** make-invalid-states-unrepresentable
-- **Effort:** M
-- **Design:** [Retag identity invalidation](docs/rfc/TOOL-22-retag-identity-invalidation.md)
-
 
 ### TOOL-23 · P2 · HTTP error bodies become successful MusicBrainz search results
 

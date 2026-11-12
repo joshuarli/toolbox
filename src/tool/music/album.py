@@ -23,6 +23,7 @@ from tool.music.constants import GREEN, GREY, RED
 from tool.music.metadata import Candidate, Metadata
 from tool.music.resolve import album_score, normalize, preference
 from tool.music.scan import collect_files
+from tool.music.tag import _identity_clears
 from tool.music.tags import read_tags, write_tags
 from tool.music.ui import bold, colored
 
@@ -184,7 +185,7 @@ def _plan(entries: list[tuple[Path, str]], *, dry_run: bool) -> tuple[str, int]:
         enriched = enrich(_selection(meta, track, summary))
         if not (enriched.is_complete() and bool(enriched.musicbrainz_trackid)):
             return "enrichment-failed", written
-        write_tags(str(path), enriched)
+        write_tags(str(path), enriched, clear=_identity_clears(meta, enriched))
         written += 1
     print(f"  {colored('matched', GREEN)} {label}  {_describe(summary)}  {written} files")
     return "matched", written
