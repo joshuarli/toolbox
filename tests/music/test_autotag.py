@@ -1,4 +1,6 @@
 import argparse
+import shutil
+import subprocess
 
 import pytest
 
@@ -17,6 +19,50 @@ def complete_meta() -> Metadata:
         musicbrainz_recordingid="rec",
         musicbrainz_albumid="release",
         musicbrainz_releasegroupid="group",
+    )
+
+
+def _make_aac_mka(path, frequency: int, duration: float) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}",
+            "-c:a",
+            "aac",
+            "-f",
+            "matroska",
+            str(path),
+        ],
+        check=True,
+    )
+
+
+def _make_m4a(path, frequency: int, duration: float) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        check=True,
     )
 
 
@@ -122,16 +168,27 @@ class TestProcess:
         assert calls == [str(src)]
         assert src.exists()
 
-    def test_delete_source_requires_a_verified_remux(self, tmp_path, monkeypatch):
-        src = tmp_path / "song.webm"
-        dst = tmp_path / "song.opus"
-        src.touch()
-        dst.touch()
-        monkeypatch.setattr(queue, "read_tags", lambda _: Metadata(title="Song", artist="Artist"))
-        monkeypatch.setattr(queue, "is_writable", lambda _: False)
-        monkeypatch.setattr(queue, "remux_extension", lambda _: ".opus")
-        monkeypatch.setattr(queue, "transcode_destination", lambda _: str(dst))
-        monkeypatch.setattr(queue, "probe_audio", lambda _: {"codec_name": "opus", "channels": 2})
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_deletes_when_target_is_own_remux(self, tmp_path, monkeypatch):
+        src = tmp_path / "song.mka"
+        _make_aac_mka(src, 440, 2.0)
+        monkeypatch.setattr(queue, "autotag_match", lambda p: AutotagMatch(complete_meta(), "fingerprint"))
+
+        outcome = process(str(src), delete_source=True)
+
+        assert not src.exists()
+        assert (tmp_path / "song.m4a").exists()
+        assert outcome.status in {"tagged-release", "tagged-recording"}
+
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_deletes_when_target_is_same_recording(self, tmp_path, monkeypatch):
+        src = tmp_path / "song.mka"
+        _make_aac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.m4a"
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-c:a", "copy", str(dst)],
+            check=True,
+        )
         monkeypatch.setattr(queue, "autotag_match", lambda p: AutotagMatch(complete_meta(), "fingerprint"))
 
         process(str(src), delete_source=True)
@@ -139,7 +196,37 @@ class TestProcess:
         assert not src.exists()
         assert dst.exists()
 
-    def test_delete_source_keeps_source_when_remux_cannot_be_probed(self, tmp_path, monkeypatch):
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_keeps_source_when_target_is_unrelated(self, tmp_path):
+        src = tmp_path / "song.mka"
+        _make_aac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.m4a"
+        _make_m4a(dst, 880, 0.306)
+        original = dst.read_bytes()
+
+        outcome = process(str(src), delete_source=True)
+
+        assert outcome.status == "failed"
+        assert outcome.reason is not None
+        assert src.exists()
+        assert dst.read_bytes() == original
+
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_keeps_source_when_target_differs_but_same_length(self, tmp_path):
+        src = tmp_path / "song.mka"
+        _make_aac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.m4a"
+        _make_m4a(dst, 880, 2.0)
+        original = dst.read_bytes()
+
+        outcome = process(str(src), delete_source=True)
+
+        assert outcome.status == "failed"
+        assert outcome.reason is not None
+        assert src.exists()
+        assert dst.read_bytes() == original
+
+    def test_delete_source_keeps_source_when_target_is_unverifiable(self, tmp_path, monkeypatch):
         src = tmp_path / "song.webm"
         dst = tmp_path / "song.opus"
         src.touch()
@@ -148,7 +235,6 @@ class TestProcess:
         monkeypatch.setattr(queue, "is_writable", lambda _: False)
         monkeypatch.setattr(queue, "remux_extension", lambda _: ".opus")
         monkeypatch.setattr(queue, "transcode_destination", lambda _: str(dst))
-        monkeypatch.setattr(queue, "probe_audio", lambda _: None)
 
         outcome = process(str(src), delete_source=True)
 

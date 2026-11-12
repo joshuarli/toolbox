@@ -6,8 +6,10 @@ rest.  Ambiguous matches are reported for `music tag` rather than guessed.
 """
 
 import argparse
+import json
 import os
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -24,7 +26,6 @@ from tool.music.scan import collect_files
 from tool.music.tag import autotag_match
 from tool.music.tags import is_writable, read_tags
 from tool.music.transcode import (
-    probe_audio,
     remux_extension,
     transcode,
     transcode_destination,
@@ -42,6 +43,7 @@ class Outcome:
     remuxed: bool = False
     method: str | None = None
     duration_delta: float | None = None
+    reason: str | None = None
 
 
 STATUS_COLOR = {
@@ -68,6 +70,95 @@ def _remux(src: str) -> str | None:
     return transcode(src)
 
 
+def _duration_seconds(path: str) -> float | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "quiet",
+                "-print_format",
+                "json",
+                "-show_entries",
+                "format=duration",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        value = json.loads(result.stdout).get("format", {}).get("duration")
+        return float(value) if value is not None else None
+    except (subprocess.CalledProcessError, OSError, json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+def _pcm_payload(path: str) -> bytes | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                path,
+                "-map",
+                "a:0",
+                "-c:a",
+                "pcm_s16le",
+                "-f",
+                "wav",
+                "-",
+            ],
+            capture_output=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    wav = result.stdout
+    marker = wav.find(b"data")
+    if marker == -1:
+        return None
+    return wav[marker + 8 :]
+
+
+def _same_audio(src_payload: bytes, target_payload: bytes) -> bool:
+    if src_payload == target_payload:
+        return True
+    window = 4096
+    shingle_start = min(len(src_payload) // 2, 8192)
+    shingle = src_payload[shingle_start : shingle_start + window]
+    if len(shingle) < window // 2:
+        return False
+    offset = target_payload.find(shingle)
+    if offset == -1:
+        return False
+    delta = shingle_start - offset
+    src_start = max(delta, 0)
+    target_start = max(-delta, 0)
+    overlap = min(len(src_payload) - src_start, len(target_payload) - target_start)
+    return src_payload[src_start : src_start + overlap] == target_payload[target_start : target_start + overlap]
+
+
+def _remux_verified(src: str, target: str) -> str | None:
+    """Return None when *target* provably carries *src*'s audio, else the reason it does not."""
+    src_duration = _duration_seconds(src)
+    target_duration = _duration_seconds(target)
+    if src_duration is None or target_duration is None:
+        return "could not measure both files' durations"
+    if abs(src_duration - target_duration) > max(0.5, 0.01 * src_duration):
+        return f"duration mismatch ({src_duration:.2f}s source vs {target_duration:.2f}s target)"
+    src_payload = _pcm_payload(src)
+    target_payload = _pcm_payload(target)
+    if src_payload is None or target_payload is None:
+        return "could not decode audio from both files"
+    if not _same_audio(src_payload, target_payload):
+        return "decoded audio differs; the target is not this conversion"
+    return None
+
+
 def process(src: str, *, delete_source: bool) -> Outcome:
     """Tag one file, converting its container first when that is lossless.
 
@@ -88,9 +179,13 @@ def process(src: str, *, delete_source: bool) -> Outcome:
         target = converted
         remuxed = True
         if delete_source:
-            if probe_audio(target) is None:
-                return Outcome("failed", src)
-            os.remove(src)
+            reason = _remux_verified(src, target)
+            if reason is not None:
+                return Outcome("failed", src, target=target, remuxed=True, reason=reason)
+            try:
+                os.remove(src)
+            except OSError as exc:
+                return Outcome("failed", src, target=target, remuxed=True, reason=str(exc))
 
     converted_target = target if remuxed else None
     if remuxed and read_tags(target).is_complete():
@@ -138,6 +233,8 @@ def _print_outcome(outcome: Outcome) -> None:
         line += colored("  (`tool music transcode` first)", GREY)
     elif outcome.status == "needs-manual":
         line += colored(f"  (`tool music tag {outcome.target or outcome.path}`)", GREY)
+    if outcome.reason:
+        line += colored(f"  ({outcome.reason})", GREY)
     print(line, flush=True)
 
 
