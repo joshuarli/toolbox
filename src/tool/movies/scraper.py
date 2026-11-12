@@ -12,6 +12,7 @@ import zlib
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -791,6 +792,65 @@ async def _evaluate_retry(tab, js: str, attempts: int = 3) -> Any:
     raise last
 
 
+@dataclass
+class CrawlState:
+    """Per-run crawl bookkeeping shared by workers and discovery.
+
+    attempted covers everything this run tried, including rows that failed and are
+    retry-deferred for the next run (they stay enriched_at IS NULL but are not
+    eligible work). in_flight tracks claims currently being processed. People
+    attempted this run are likewise excluded from the expansion frontier until the
+    next run.
+    """
+
+    attempted: set[str] = field(default_factory=set)
+    in_flight: int = 0
+    deferred: int = 0
+    person_attempted: set[str] = field(default_factory=set)
+
+    def eligible_pending(self, db: sqlite3.Connection) -> int:
+        pending = db.execute("SELECT COUNT(*) FROM movie WHERE enriched_at IS NULL").fetchone()[0]
+        return max(0, pending - self.deferred)
+
+
+def claim_next(db: sqlite3.Connection, state: CrawlState, single_slug: str | None) -> str | None:
+    """Claim the next eligible slug: the first pending row not attempted this run."""
+    if single_slug:
+        if single_slug in state.attempted:
+            return None
+        state.attempted.add(single_slug)
+        state.in_flight += 1
+        return single_slug
+    clause, params = _ineligible_clause("slug", state.attempted)
+    row = db.execute(
+        f"SELECT slug FROM movie WHERE enriched_at IS NULL{clause} ORDER BY slug LIMIT 1",
+        params,
+    ).fetchone()
+    if row is None:
+        return None
+    slug = row[0]
+    assert isinstance(slug, str)
+    state.attempted.add(slug)
+    state.in_flight += 1
+    return slug
+
+
+_PERSON_LOOKUP_CHUNK = 200
+
+
+def _ineligible_clause(column: str, excluded: set[str]) -> tuple[str, list[str]]:
+    if not excluded:
+        return "", []
+    clauses: list[str] = []
+    params: list[str] = []
+    slugs = sorted(excluded)
+    for start in range(0, len(slugs), _PERSON_LOOKUP_CHUNK):
+        chunk = slugs[start : start + _PERSON_LOOKUP_CHUNK]
+        clauses.append(f"{column} NOT IN ({','.join('?' * len(chunk))})")
+        params.extend(chunk)
+    return " AND " + " AND ".join(clauses), params
+
+
 _PERSON_HREFS_JS = (
     r"Array.from(document.querySelectorAll('a[href]'))"
     r".map(function(a){return a.getAttribute('href');}).join('\n')"
@@ -802,7 +862,7 @@ async def discover_people(
     db: sqlite3.Connection,
     stop: asyncio.Event,
     discovery_done: asyncio.Event,
-    claimed: set[str],
+    state: CrawlState,
     rotate_tab: Callable[[Any, int], Awaitable[Any]] | None = None,
     rotate_every: int = 0,
 ) -> tuple[int, int]:
@@ -810,63 +870,71 @@ async def discover_people(
 
     Runs alongside the enrichment workers: every scraped film records its
     people, and this loop turns them back into films. Exits once the graph
-    is drained (no unexpanded people, no pending or in-flight films) or
-    `stop` is set. Returns (people_expanded, new_films_found).
+    is drained (no unexpanded people, no eligible films, no in-flight
+    films) or `stop` is set. Rows that fail stay retry-deferred for the
+    next run and are not counted as active work. Returns
+    (people_expanded, new_films_found).
     """
     expanded = 0
     new_films = 0
     attempts = 0
-    while not stop.is_set():
-        row = db.execute("SELECT path FROM person WHERE expanded_at IS NULL ORDER BY path LIMIT 1").fetchone()
-        if row is None:
-            pending = db.execute("SELECT COUNT(*) FROM movie WHERE enriched_at IS NULL").fetchone()[0]
-            if pending == 0 and not claimed:
-                break
-            await asyncio.sleep(5)
-            continue
-        path = row[0]
-        try:
-            await tab.activate()
-            await tab.navigate(f"https://letterboxd.com/{path}/")
-            try:
-                await wait_for_selector(tab, 'a[href*="/film/"]', timeout=15)
-            except TimeoutError:
-                pass
-            await asyncio.sleep(1)
-            title = await _evaluate_retry(tab, "document.title") or ""
-            if "Just a moment" in title:
-                # Cloudflare challenge: leave unexpanded and back off so a
-                # later pass (or run) retries it instead of poisoning the crawl.
-                await asyncio.sleep(10)
+    try:
+        while not stop.is_set():
+            person_clause, person_params = _ineligible_clause("path", state.person_attempted)
+            row = db.execute(
+                f"SELECT path FROM person WHERE expanded_at IS NULL{person_clause} ORDER BY path LIMIT 1",
+                person_params,
+            ).fetchone()
+            if row is None:
+                if state.eligible_pending(db) == 0 and state.in_flight == 0:
+                    break
+                await asyncio.sleep(5)
                 continue
-            hrefs = await _evaluate_retry(tab, _PERSON_HREFS_JS)
-            slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs or "")}
-            if slugs:
-                before = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
-                db.executemany("INSERT OR IGNORE INTO movie(slug) VALUES (?)", [(s,) for s in sorted(slugs)])
-                after = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
-                new_films += after - before
-            db.execute("UPDATE person SET expanded_at = ? WHERE path = ?", (_now_ms(), path))
-            db.commit()
-            expanded += 1
-            print(f"  [discover] {path}: {len(slugs)} films", flush=True)
-        except Exception as e:
-            # Transient CDP/navigation races land here; the person stays
-            # unexpanded and is retried on a later pass.
-            print(f"  [discover] {path}: transient {type(e).__name__}, retrying later", file=sys.stderr)
-            await asyncio.sleep(10)
-        finally:
-            attempts += 1
-            task = asyncio.current_task()
-            if (
-                rotate_tab is not None
-                and rotate_every > 0
-                and attempts % rotate_every == 0
-                and not stop.is_set()
-                and not (task is not None and task.cancelling())
-            ):
-                tab = await rotate_tab(tab, attempts)
-    discovery_done.set()
+            path = row[0]
+            try:
+                await tab.activate()
+                await tab.navigate(f"https://letterboxd.com/{path}/")
+                try:
+                    await wait_for_selector(tab, 'a[href*="/film/"]', timeout=15)
+                except TimeoutError:
+                    pass
+                await asyncio.sleep(1)
+                title = await _evaluate_retry(tab, "document.title") or ""
+                if "Just a moment" in title:
+                    # Cloudflare challenge: leave unexpanded and retry it on the next run.
+                    state.person_attempted.add(path)
+                    await asyncio.sleep(10)
+                    continue
+                hrefs = await _evaluate_retry(tab, _PERSON_HREFS_JS)
+                slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs or "")}
+                if slugs:
+                    before = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
+                    db.executemany("INSERT OR IGNORE INTO movie(slug) VALUES (?)", [(s,) for s in sorted(slugs)])
+                    after = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
+                    new_films += after - before
+                db.execute("UPDATE person SET expanded_at = ? WHERE path = ?", (_now_ms(), path))
+                db.commit()
+                expanded += 1
+                print(f"  [discover] {path}: {len(slugs)} films", flush=True)
+            except Exception as e:
+                # Transient CDP/navigation races land here; the person stays
+                # unexpanded and is retried on a later run.
+                print(f"  [discover] {path}: transient {type(e).__name__}, retrying later", file=sys.stderr)
+                state.person_attempted.add(path)
+                await asyncio.sleep(10)
+            finally:
+                attempts += 1
+                task = asyncio.current_task()
+                if (
+                    rotate_tab is not None
+                    and rotate_every > 0
+                    and attempts % rotate_every == 0
+                    and not stop.is_set()
+                    and not (task is not None and task.cancelling())
+                ):
+                    tab = await rotate_tab(tab, attempts)
+    finally:
+        discovery_done.set()
     return expanded, new_films
 
 
@@ -1030,29 +1098,13 @@ async def scrape_from_args(args) -> None:
     done = 0
     errors = 0
     lock = asyncio.Lock()
-    # Slugs claimed this run. Never released: a failed film stays
-    # enriched_at IS NULL in the DB (retried next run) but won't hot-loop
-    # within this one.
-    claimed: set[str] = set()
+    state = CrawlState()
     telemetry_stop = asyncio.Event()
     telemetry_task = None
 
     async def claim() -> str | None:
         async with lock:
-            if single_slug:
-                assert isinstance(single_slug, str)
-                if single_slug in claimed:
-                    return None
-                claimed.add(single_slug)
-                return single_slug
-            rows = db.execute("SELECT slug FROM movie WHERE enriched_at IS NULL ORDER BY slug LIMIT 100").fetchall()
-            for row in rows:
-                slug = row[0]
-                assert isinstance(slug, str)
-                if slug not in claimed:
-                    claimed.add(slug)
-                    return slug
-            return None
+            return claim_next(db, state, single_slug if isinstance(single_slug, str) else None)
 
     async def worker(tab, tab_index: int) -> None:
         nonlocal done, errors
@@ -1065,6 +1117,7 @@ async def scrape_from_args(args) -> None:
                 await asyncio.sleep(5)
                 continue
             print(f"[enriched={done} failed={errors}] {slug}", flush=True)
+            succeeded = False
             try:
                 info = await scrape_movie(tab, slug)
                 for w in validate(info):
@@ -1127,10 +1180,14 @@ async def scrape_from_args(args) -> None:
                 db.commit()
 
                 done += 1
+                succeeded = True
             except Exception:
                 traceback.print_exc()
                 errors += 1
             finally:
+                state.in_flight -= 1
+                if not succeeded:
+                    state.deferred += 1
                 attempts += 1
                 task = asyncio.current_task()
                 if (
@@ -1160,7 +1217,7 @@ async def scrape_from_args(args) -> None:
                 browser,
                 tabs,
                 telemetry_stop,
-                lambda: {"enriched": done, "failed": errors, "claimed": len(claimed)},
+                lambda: {"enriched": done, "failed": errors, "attempted": len(state.attempted)},
             )
         )
     try:
@@ -1183,7 +1240,7 @@ async def scrape_from_args(args) -> None:
                     db,
                     stop,
                     discovery_done,
-                    claimed,
+                    state,
                     rotate_discovery_tab if rotate_tabs_every > 0 else None,
                     rotate_tabs_every,
                 )
