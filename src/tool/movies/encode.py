@@ -6,6 +6,7 @@ Usage: movies-cli encode [options] <preset> <file-or-dir> [file-or-dir ...]
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -1382,8 +1383,14 @@ def prepare_task(
     try:
         stat = src.stat()
         src_identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        pass
+    except OSError as e:
+        if destructive:
+            print(
+                f"Skipping {src.name}: cannot stat the source ({e}); "
+                "a destructive encode cannot verify it afterwards",
+                file=sys.stderr,
+            )
+            return None
     return EncodeTask(
         src=src,
         dst=dst,
@@ -1566,6 +1573,37 @@ def _source_identity_changed(task: EncodeTask) -> bool:
     return (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) != task.src_identity
 
 
+def _quarantine_source(task: EncodeTask) -> tuple[Path | None, str | None]:
+    quarantine = task.src.with_name(
+        f".{task.src.name}.replacing-{os.getpid()}-{time.monotonic_ns()}"
+    )
+    try:
+        os.rename(task.src, quarantine)
+    except OSError as e:
+        return None, str(e)
+    return quarantine, None
+
+
+def _quarantine_verification(task: EncodeTask, quarantine: Path) -> str | None:
+    if task.src_identity is None:
+        return "the source identity could not be captured before encoding"
+    try:
+        current = quarantine.stat()
+    except OSError as e:
+        return f"the quarantined source could not be stat'ed: {e}"
+    if (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) != task.src_identity:
+        return "the source changed while encoding"
+    return None
+
+
+def _restore_quarantine(quarantine: Path, src: Path) -> None:
+    os.link(quarantine, src)
+    try:
+        quarantine.unlink()
+    except OSError:
+        pass
+
+
 def _report_done(
     task: EncodeTask,
     staged_mp4: Path,
@@ -1667,25 +1705,59 @@ def encode_task_delete(
         src_sz = task.src.stat().st_size
     except OSError:
         pass
-    if _source_identity_changed(task):
-        print(f"Warning: source changed while encoding; kept it in place: {task.src}")
-    else:
+    quarantine, quarantine_error = _quarantine_source(task)
+    if quarantine is None:
+        report_failure(
+            task.src,
+            "source deletion",
+            f"outputs published but the source could not be moved aside for verification: "
+            f"{quarantine_error}; source kept at {task.src}",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    verification_failure = _quarantine_verification(task, quarantine)
+    if verification_failure is not None:
         try:
-            task.src.unlink()
+            _restore_quarantine(quarantine, task.src)
         except OSError as e:
             report_failure(
                 task.src,
                 "source deletion",
-                f"outputs published but could not delete source: {e}",
+                f"outputs published but {verification_failure} and the original "
+                f"could not be put back: {e}; original preserved at {quarantine}",
                 progress_display=progress_display,
                 label=label,
             )
             shutil.rmtree(staging, ignore_errors=True)
             return False
-        try:
-            fsync_directory(task.src.parent)
-        except OSError:
-            pass
+        report_failure(
+            task.src,
+            "source deletion",
+            f"outputs published but {verification_failure}; source kept in place",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    try:
+        quarantine.unlink()
+    except OSError as e:
+        report_failure(
+            task.src,
+            "source deletion",
+            f"outputs published but the original could not be removed: {e}; "
+            f"original preserved at {quarantine}",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    try:
+        fsync_directory(task.src.parent)
+    except OSError:
+        pass
     shutil.rmtree(staging, ignore_errors=True)
     _report_done(task, staged_mp4, staged_sidecars, "deleted source", progress_display, label, src_sz=src_sz)
     return True
@@ -1740,19 +1812,85 @@ def encode_task_in_place(
         src_sz = task.src.stat().st_size
     except OSError:
         pass
+    quarantine, quarantine_error = _quarantine_source(task)
+    if quarantine is None:
+        for output, identity in published_sidecars:
+            remove_if_same_identity(output, identity)
+        report_failure(
+            task.src,
+            "source replacement",
+            f"could not move the source aside for verification: {quarantine_error}; source kept at "
+            f"{task.src}. Encoded file kept at {staged_mp4}",
+            progress_display=progress_display,
+            label=label,
+        )
+        return False
+    verification_failure = _quarantine_verification(task, quarantine)
+    if verification_failure is not None:
+        try:
+            _restore_quarantine(quarantine, task.src)
+        except OSError as e:
+            report_failure(
+                task.src,
+                "source replacement",
+                f"{verification_failure} and the original could not be put back: {e}; "
+                f"original preserved at {quarantine}. Encoded file kept at {staged_mp4}",
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
+        for output, identity in published_sidecars:
+            remove_if_same_identity(output, identity)
+        report_failure(
+            task.src,
+            "source replacement",
+            f"{verification_failure}; refusing to replace it. Encoded file kept at {staged_mp4}",
+            progress_display=progress_display,
+            label=label,
+        )
+        return False
     try:
         atomic_replace(staged_mp4, task.dst)
     except OSError as e:
+        try:
+            _restore_quarantine(quarantine, task.src)
+        except OSError as restore_error:
+            report_failure(
+                task.src,
+                "final move",
+                f"could not atomically replace {task.dst}: {e}; the original could not be put back "
+                f"either ({restore_error}); original preserved at {quarantine}. Encoded file kept at {staged_mp4}",
+                progress_display=progress_display,
+                label=label,
+            )
+            return False
         for output, identity in published_sidecars:
             remove_if_same_identity(output, identity)
         report_failure(
             task.src,
             "final move",
-            f"could not atomically replace {task.dst}: {e}; source kept. Encoded file kept at {staged_mp4}",
+            f"could not atomically replace {task.dst}: {e}; source restored. Encoded file kept at {staged_mp4}",
             progress_display=progress_display,
             label=label,
         )
         return False
+    try:
+        quarantine.unlink()
+    except OSError as e:
+        report_failure(
+            task.src,
+            "source replacement",
+            f"replaced {task.dst} but the original could not be removed: {e}; "
+            f"original preserved at {quarantine}",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return False
+    try:
+        fsync_directory(task.src.parent)
+    except OSError:
+        pass
     shutil.rmtree(staging, ignore_errors=True)
     _report_done(task, staged_mp4, staged_sidecars, "replaced in place", progress_display, label, src_sz=src_sz)
     return True
