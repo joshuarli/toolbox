@@ -6,25 +6,27 @@ Local conversion commands use `ffmpeg` and `ffprobe`. See [encode.py](../src/too
 
 Run `tool movies encode --help` for presets and flags. Outputs use MP4, HEVC video, and AAC audio. Hardware presets require `hevc_videotoolbox`; `x265-hq` uses `libx265`. Every selected audio track uses Apple's `aac_at`, including with software video encoding.
 
-The default output is a sibling named `<stem>-encoded-<preset>.mp4`; an output present during task preparation is skipped. Black-border detection is enabled by default. Use `--no-crop` for films with changing aspect ratios: the current majority-vote detector can cut active picture in expanded scenes.
+The default output is a sibling named `<stem>-encoded-<preset>.mp4`; an output present during task preparation is skipped, and publication refuses to replace one that appears later. Black-border detection is enabled by default; it is vetoed when credible samples show active picture beyond a modal crop, and it widens to cover those samples instead. Use `--no-crop` for films with changing aspect ratios.
 
 The source quality check skips scores of 72 or higher, except sources flagged `not_h265` (currently H.264 and VP8). `--yes` forces an otherwise skipped re-encode. This score measures codec, bitrate, bit depth, and related metadata, not perceptual fidelity.
 
 | Mode | Current behavior |
 |---|---|
 | Default | Keeps the source and writes a sibling output. |
-| `--delete` | Encodes in scratch, applies the metadata/size/BPP gate, extracts selected sidecars, removes the source, then moves the output to its final name. |
-| `--in-place` | Accepts MP4 inputs, encodes in scratch, extracts selected sidecars, removes the original, then moves the output back to that path. It intentionally omits the score gate. |
+| `--delete` | Stages in the destination filesystem, validates structure and the metadata/size/BPP gate, publishes the output and sidecars with no-clobber semantics, and only then removes the source. |
+| `--in-place` | Accepts MP4 inputs, stages in the destination filesystem, validates structure, atomically replaces the original path with the encoded output, and intentionally omits the score gate. |
 
-`--delete` and `--in-place` are mutually exclusive and reject `--yes`. `--tmp-dir` selects scratch space for either destructive mode. Neither mode currently proves full media preservation, and a failed final publication can lose the original. Keep a separate source copy while the [preservation findings](../TODO.md) remain open.
+`--delete` and `--in-place` are mutually exclusive and reject `--yes`. `--tmp-dir` selects scratch space for either destructive mode and must be on the same filesystem as each destination; otherwise staging is destination-local. Every final path in a batch — outputs and sidecars — is validated for collisions before any work starts. Publication publishes with `O_EXCL` semantics and rolls back only artifacts created by the operation; an existing destination is never overwritten. A replace happens only while the source still matches the file that was probed (device, inode, mtime, size); otherwise the operation refuses and keeps the staged output.
+
+Destructive modes validate structure before any publication: selected stream counts and identities (video `hevc`, audio `aac` with matching track languages), timeline coverage within a codec-appropriate tolerance, geometry and cadence after declared transforms, expected MP4 subtitle codecs, and a decode-integrity pass when the ffmpeg build has a null muxer. A higher codec/bitrate score does not establish fidelity or completeness; the in-place mode keeps this structural gate even though it intentionally skips the score/size comparison.
 
 ## Tracks and color
 
-Without terminal input, selection keeps the first audio stream and English text subtitles. In a terminal, multiple audio tracks prompt for selection; subtitle selection defaults to all supported tracks. Destructive modes currently treat these defaults as permission to omit other tracks.
+Without terminal input, destructive modes keep every supported track: all audio tracks and all subtitle tracks that MP4 or supported sidecars can carry. Losing a track automatically is never implicit — a source whose subtitles include codecs with no supported representation (for example ASS/SSA or image-based formats) is refused for `--delete`/`--in-place` until it is run interactively, where track choice is explicit. In a terminal, selection prompts as before.
 
-Compatible text subtitles become MP4 `mov_text`. Selected VobSub/DVD subtitles become `.mks` sidecars. Normal output omits other image subtitles, ASS/SSA subtitles, and font attachments. Destructive preflight can reject unsupported selected subtitles, but it does not protect tracks absent from selection. The sidecar writer can overwrite an existing path.
+Compatible text subtitles become MP4 `mov_text`. Selected VobSub/DVD subtitles become `.mks` sidecars whose contents are probed before publication. Output omits other image subtitles, ASS/SSA subtitles, and font attachments.
 
-HDR-tagged sources stop by default. `--hdr-policy retag` changes tags without changing pixel values and is suitable only for pixels that are already SDR. `tonemap` applies an HDR-to-SDR filter; both policies emit BT.709 tags. VideoToolbox inspects source chroma/depth and refuses unsupported formats. `x265-hq` always emits 10-bit 4:2:0.
+HDR-tagged sources stop by default. `--hdr-policy retag` changes tags without changing pixel values and is suitable only for pixels that are already SDR. `tonemap` applies an HDR-to-SDR filter; both policies emit BT.709 tags. VideoToolbox inspects source chroma/depth and refuses unsupported formats. Destructive `x265-hq` preserves the source chroma layout (4:2:0, 4:2:2, or 4:4:4, 10-bit); other layouts, or depths beyond 10 bits, refuse instead of reducing. Non-destructive `x265-hq` keeps its historical 10-bit 4:2:0 output.
 
 ## Other conversions
 

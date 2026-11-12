@@ -96,7 +96,7 @@ class EncodeTask:
     audio_streams: list[probe.ProbeStream]
     subtitle_streams: list[probe.ProbeStream]
     crop: CropRect | None = None
-    src_identity: tuple[int, int] | None = None
+    src_identity: tuple[int, int, int, int] | None = None
     selection_explicit: bool = False
 
 
@@ -1381,7 +1381,7 @@ def prepare_task(
     src_identity = None
     try:
         stat = src.stat()
-        src_identity = (stat.st_dev, stat.st_ino)
+        src_identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
     except OSError:
         pass
     return EncodeTask(
@@ -1563,7 +1563,7 @@ def _source_identity_changed(task: EncodeTask) -> bool:
         current = task.src.stat()
     except OSError:
         return True
-    return (current.st_dev, current.st_ino) != task.src_identity
+    return (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) != task.src_identity
 
 
 def _report_done(
