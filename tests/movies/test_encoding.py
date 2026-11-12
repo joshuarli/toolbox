@@ -1,3 +1,5 @@
+import dataclasses
+import errno
 import json
 import shutil
 import subprocess
@@ -1018,3 +1020,372 @@ class EncodingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _probe_info(duration: float, *, audio_language: str = "eng", video_fps: str = "24/1", audio_codec: str = "aac"):
+    video = probe.ProbeStream(
+        index=0,
+        codec_type="video",
+        codec_name="mpeg2video",
+        width=640,
+        height=360,
+        pix_fmt="yuv420p",
+        avg_frame_rate=video_fps,
+        r_frame_rate=video_fps,
+        field_order="progressive",
+        tags={},
+    )
+    audio = probe.ProbeStream(
+        index=1,
+        codec_type="audio",
+        codec_name=audio_codec,
+        channels=2,
+        tags={"language": audio_language},
+    )
+    return probe.ProbeInfo(streams=[video, audio], format=probe.ProbeFormat(duration=duration, size=1_000_000))
+
+
+def _task(duration: float = 4.0, *, audio_language: str = "eng", video_fps: str = "24/1") -> encode.EncodeTask:
+    info = _probe_info(duration, audio_language=audio_language, video_fps=video_fps)
+    return encode.EncodeTask(
+        src=Path("source.mkv"),
+        dst=Path("source-encoded-hq.mp4"),
+        info=info,
+        duration=duration,
+        audio_streams=info.audio_streams,
+        subtitle_streams=[],
+        crop=None,
+    )
+
+
+def _dst_info(duration: float, *, audio_language: str = "eng", width: int = 640, height: int = 360, video_fps: str = "24/1") -> probe.ProbeInfo:
+    video = probe.ProbeStream(
+        index=0,
+        codec_type="video",
+        codec_name="hevc",
+        profile="main10",
+        width=width,
+        height=height,
+        pix_fmt="yuv420p10le",
+        avg_frame_rate=video_fps,
+        r_frame_rate=video_fps,
+        field_order="progressive",
+        tags={},
+    )
+    audio = probe.ProbeStream(
+        index=1,
+        codec_type="audio",
+        codec_name="aac",
+        channels=2,
+        tags={"language": audio_language},
+    )
+    return probe.ProbeInfo(streams=[video, audio], format=probe.ProbeFormat(duration=duration, size=500_000))
+
+
+def test_validate_output_structure_accepts_consistent_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0)
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert ok
+    assert reason == ""
+
+
+def test_validate_output_structure_rejects_truncated_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0)
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(1.0))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert not ok
+    assert "timeline" in reason
+
+
+def test_validate_output_structure_rejects_wrong_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0)
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0, width=320, height=180))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert not ok
+    assert "geometry" in reason
+
+
+def test_validate_output_structure_rejects_wrong_cadence(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0, video_fps="24/1")
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0, video_fps="12/1"))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert not ok
+    assert "cadence" in reason
+
+
+def test_validate_output_structure_rejects_audio_language_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0, audio_language="jpn")
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0, audio_language="eng"))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert not ok
+    assert "languages" in reason
+
+
+def test_validate_output_structure_rejects_decode_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = _task(4.0)
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (False, "corrupt frame at 0:01"))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert not ok
+    assert "decode-integrity" in reason
+
+
+def test_validate_output_structure_accepts_interlaced_cadence_doubling(monkeypatch: pytest.MonkeyPatch) -> None:
+    info = _probe_info(4.0, video_fps="30000/1001")
+    video = info.streams[0]
+    interlaced = probe.ProbeStream(
+        index=video.index,
+        codec_type=video.codec_type,
+        codec_name=video.codec_name,
+        width=video.width,
+        height=video.height,
+        pix_fmt=video.pix_fmt,
+        avg_frame_rate=video.avg_frame_rate,
+        r_frame_rate=video.r_frame_rate,
+        field_order="tt",
+        tags={},
+    )
+    info = probe.ProbeInfo(streams=[interlaced, info.streams[1]], format=info.format)
+    task = encode.EncodeTask(
+        src=Path("source.mkv"),
+        dst=Path("source-encoded-hq.mp4"),
+        info=info,
+        duration=4.0,
+        audio_streams=info.audio_streams,
+        subtitle_streams=[],
+        crop=None,
+    )
+    monkeypatch.setattr(encode.probe, "ffprobe", lambda path: _dst_info(4.0, video_fps="60000/1001"))
+    monkeypatch.setattr(encode, "_decode_integrity_check", lambda dst: (True, ""))
+
+    ok, reason = encode._validate_output_structure(task, encode.PRESETS["hq"], Path("source-encoded-hq.mp4"))
+
+    assert ok
+    assert reason == ""
+
+
+def test_validate_batch_manifest_rejects_same_stem_outputs(tmp_path: Path) -> None:
+    first = _task(4.0)
+    second = _task(4.0)
+    first_src = tmp_path / "movie.mkv"
+    second_src = tmp_path / "movie.mp4"
+    first_src.touch()
+    second_src.touch()
+    dst = tmp_path / "movie-encoded-hq.mp4"
+    first = dataclasses.replace(first, src=first_src, dst=dst)
+    second = dataclasses.replace(second, src=second_src, dst=dst)
+
+    with pytest.raises(ValueError, match="Conflicting output paths"):
+        encode._validate_batch_manifest([first, second])
+
+
+def test_validate_batch_manifest_rejects_sidecar_collision(tmp_path: Path) -> None:
+    stream = probe.ProbeStream(
+        index=5, codec_type="subtitle", codec_name="dvd_subtitle", tags={"language": "dut"}
+    )
+    first = _task(4.0)
+    second = dataclasses.replace(_task(4.0))
+    src = tmp_path / "movie.mkv"
+    src.touch()
+    dst = tmp_path / "movie-encoded-hq.mp4"
+    first = dataclasses.replace(first, src=src, dst=dst, subtitle_streams=[stream])
+    second = dataclasses.replace(second, src=src.with_suffix(".mp4"), dst=dst, subtitle_streams=[stream])
+
+    with pytest.raises(ValueError, match="movie-encoded-hq.s5.dut.mks"):
+        encode._validate_batch_manifest([first, second])
+
+
+@needs_videotoolbox
+def test_delete_cli_aborts_on_colliding_batch_outputs(tmp_path: Path) -> None:
+    mkv = tmp_path / "movie.mkv"
+    mp4 = tmp_path / "movie.mp4"
+    shutil.copy2(FIXTURE_DIR / "sd-untagged-640x360.mp4", mkv)
+    shutil.copy2(FIXTURE_DIR / "sd-untagged-640x360.mp4", mp4)
+
+    result = run(
+        [sys.executable, "-m", "tool", "movies", "encode", "--progress", "plain", "hq", str(mkv), str(mp4)],
+        cwd=ROOT,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Conflicting output paths" in result.stderr
+    assert mkv.exists()
+    assert mp4.exists()
+    assert not (tmp_path / "movie-encoded-hq.mp4").exists()
+
+
+@needs_videotoolbox
+def test_delete_noninteractive_preserves_all_supported_tracks(tmp_path: Path) -> None:
+    src = tmp_path / "french-sub.mkv"
+    shutil.copy2(FIXTURE_DIR / "french-sub-two-audio.mkv", src)
+
+    result = run(
+        [sys.executable, "-m", "tool", "movies", "encode", "--delete", "--no-crop", "--progress", "plain", "hq", str(src)],
+        cwd=ROOT,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "french-sub-encoded-hq.mp4"
+    assert out.exists()
+    assert not src.exists()
+    lanes = {(stream["codec_type"], stream["tags"].get("language")) for stream in ffprobe_json(out)["streams"]}
+    assert ("audio", "eng") in lanes
+    assert ("audio", "jpn") in lanes
+    assert ("subtitle", "fra") in lanes
+
+
+@needs_videotoolbox
+def test_delete_noninteractive_refuses_unsupported_subtitle_codecs(tmp_path: Path) -> None:
+    src = tmp_path / "unsupported.mkv"
+    shutil.copy2(FIXTURE_DIR / "unsupported-streams.mkv", src)
+
+    result = run(
+        [sys.executable, "-m", "tool", "movies", "encode", "--delete", "--no-crop", "--progress", "plain", "hq", str(src)],
+        cwd=ROOT,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert src.exists()
+    assert not (tmp_path / "unsupported-encoded-hq.mp4").exists()
+    assert "refusing to discard" in result.stderr
+
+
+@needs_videotoolbox
+def test_delete_keeps_source_when_publication_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "bloated-mpeg2.mkv"
+    shutil.copy2(FIXTURE_DIR / "bloated-mpeg2.mkv", src)
+    original = src.read_bytes()
+
+    monkeypatch.setattr(encode, "publish_outputs", mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+
+    task = encode.prepare_task("hq", src, "abort", True, no_crop=True, delete_source=True)
+    assert task is not None
+    ok = encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == original
+    assert not (tmp_path / "bloated-mpeg2-encoded-hq.mp4").exists()
+
+
+@needs_videotoolbox
+def test_delete_keeps_source_when_publication_interrupted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "bloated-mpeg2.mkv"
+    shutil.copy2(FIXTURE_DIR / "bloated-mpeg2.mkv", src)
+    original = src.read_bytes()
+
+    monkeypatch.setattr(encode, "publish_outputs", mock.Mock(side_effect=KeyboardInterrupt()))
+
+    task = encode.prepare_task("hq", src, "abort", True, no_crop=True, delete_source=True)
+    assert task is not None
+    with pytest.raises(KeyboardInterrupt):
+        encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+
+    assert src.read_bytes() == original
+    assert not (tmp_path / "bloated-mpeg2-encoded-hq.mp4").exists()
+
+
+@needs_videotoolbox
+def test_in_place_refuses_to_replace_changed_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    shutil.copy2(FIXTURE_DIR / "sdr-1280x720.mp4", src)
+    original = src.read_bytes()
+
+    task = encode.prepare_task("hq", src, "abort", True, no_crop=True, in_place=True)
+    assert task is not None
+    src.write_bytes(b"user landed a different file here meanwhile")
+
+    ok = encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == b"user landed a different file here meanwhile"
+
+
+@needs_videotoolbox
+def test_in_place_rolls_back_sidecars_when_replace_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    shutil.copy2(FIXTURE_DIR / "sdr-1280x720.mp4", src)
+    original = src.read_bytes()
+    dvd = probe.ProbeStream(index=3, codec_type="subtitle", codec_name="dvd_subtitle", tags={"language": "dut"})
+    stat = src.stat()
+    task = encode.EncodeTask(
+        src=src,
+        dst=src,
+        info=_probe_info(2.0),
+        duration=2.0,
+        audio_streams=_probe_info(2.0).audio_streams,
+        subtitle_streams=[dvd],
+        crop=None,
+        src_identity=(stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size),
+        selection_explicit=True,
+    )
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    staged_sidecar = staging / "clip.s3.dut.mks"
+    staged_sidecar.write_bytes(b"dvd subtitles")
+    removed: list[Path] = []
+
+    monkeypatch.setattr(encode, "_stage_encode", lambda *args, **kwargs: (staging, staged_mp4, [staged_sidecar]))
+
+    def commit_sidecars(pairs: list[tuple[Path, Path]]) -> list[tuple[Path, tuple[int, int]]]:
+        return [(final, (1, 2)) for _, final in pairs]
+
+    monkeypatch.setattr(encode, "publish_outputs", commit_sidecars)
+    monkeypatch.setattr(encode, "remove_if_same_identity", lambda output, identity: removed.append(output))
+    monkeypatch.setattr(encode, "atomic_replace", mock.Mock(side_effect=OSError("replace failed")))
+
+    ok = encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == original
+    assert removed == [tmp_path / "clip.s3.dut.mks"]
+
+
+def test_expected_output_geometry_applies_crop_and_scale() -> None:
+    task = _task(4.0)
+    task = dataclasses.replace(task, crop=encode.CropRect(width=640, height=270, x=0, y=45))
+
+    assert encode._expected_output_geometry(task, {"encoder": "vt"}) == (640, 270)
+    assert encode._expected_output_geometry(task, {"encoder": "vt", "scale": 360}) == (640, 270)
+    assert encode._expected_output_geometry(task, {"encoder": "vt", "scale": 240}) == (568, 240)
+
+
+@needs_videotoolbox
+def test_plain_encode_keeps_output_that_appears_before_publication(tmp_path: Path) -> None:
+    src = tmp_path / "sdr-1280x720.mp4"
+    shutil.copy2(FIXTURE_DIR / "sdr-1280x720.mp4", src)
+    dst = tmp_path / "sdr-1280x720-encoded-hq.mp4"
+    original_mtime = src.stat().st_mtime_ns
+
+    task = encode.prepare_task("hq", src, "abort", True, no_crop=True)
+    assert task is not None
+    dst.write_bytes(b"appeared after preparation")
+
+    ok = encode.encode_task(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert dst.read_bytes() == b"appeared after preparation"
+    assert src.exists()
+    assert src.stat().st_mtime_ns == original_mtime

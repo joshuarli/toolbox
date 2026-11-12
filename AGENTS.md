@@ -26,5 +26,4 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - Historical curation measurements and decisions: [docs/music-tagging-handoff.md](docs/music-tagging-handoff.md)
 - Audio scan verdicts: [docs/music-scan.md](docs/music-scan.md)
 - Cover artwork fetching: [docs/music-art.md](docs/music-art.md)
-- Proposed destructive encode contract: [docs/rfc/TOOL-17-destructive-encode-preservation.md](docs/rfc/TOOL-17-destructive-encode-preservation.md)
 - Proposed retag identity invalidation: [docs/rfc/TOOL-22-retag-identity-invalidation.md](docs/rfc/TOOL-22-retag-identity-invalidation.md)
