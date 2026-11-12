@@ -233,7 +233,7 @@ def _print_outcome(outcome: Outcome) -> None:
         line += colored("  (`tool music transcode` first)", GREY)
     elif outcome.status == "needs-manual":
         line += colored(f"  (`tool music tag {outcome.target or outcome.path}`)", GREY)
-    if outcome.reason:
+    if outcome.reason is not None:
         line += colored(f"  ({outcome.reason})", GREY)
     print(line, flush=True)
 
