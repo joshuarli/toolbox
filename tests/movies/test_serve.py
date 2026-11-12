@@ -119,3 +119,128 @@ def test_api_search_and_person(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _insert_movie(
+    db_path: str,
+    slug: str,
+    title: str,
+    *,
+    liked_by: int,
+    directors: list[str] | None = None,
+    enriched_at: int = 1,
+) -> None:
+    db = sqlite3.connect(db_path)
+    db.execute(
+        """INSERT INTO movie (slug, title, alt_title, year, directors, cast, synopsis, rating,
+            rating_count, rating_dist, fans, watched_by, liked_by, imdb_id, tmdb_id, studios,
+            crew, backdrop_url, poster_url, enriched_at, backdrop_local, poster_local)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            slug,
+            title,
+            None,
+            "1980",
+            _blob(directors or []),
+            _blob([]),
+            _blob([]),
+            3.0,
+            10,
+            _blob([]),
+            1,
+            10,
+            liked_by,
+            "tt0000001",
+            "1",
+            _blob([]),
+            _blob([]),
+            None,
+            None,
+            enriched_at,
+            None,
+            None,
+        ),
+    )
+    db.commit()
+    db.close()
+
+
+def test_web_and_cli_share_one_index_with_popularity_at_query_time(tmp_path, monkeypatch):
+    db_path = tmp_path / "letterboxd.db"
+    img_dir = tmp_path / "static" / "img"
+    img_dir.mkdir(parents=True)
+    _make_db(db_path)
+    _insert_movie(db_path, "quiet-volcano-2016", "Quiet Volcano", liked_by=10, directors=["maria-h"])
+    serve.configure(db_path, img_dir)
+    import tool.movies.search as movie_search
+
+    monkeypatch.setattr(movie_search, "db_path", lambda: db_path)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        status, body = _get(base, "/api/search?q=quiet")
+        assert status == 200
+        assert json.loads(body) == []
+
+        assert [row["slug"] for row in movie_search.search("Quiet Volcano")] == ["quiet-volcano-2016"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_web_search_reflects_same_count_edit_without_restart(tmp_path):
+    db_path = tmp_path / "letterboxd.db"
+    img_dir = tmp_path / "static" / "img"
+    img_dir.mkdir(parents=True)
+    _make_db(db_path)
+    serve.configure(db_path, img_dir)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _status, body = _get(base, "/api/search?q=disorder")
+        assert [c["id"] for c in json.loads(body)] == ["disorder-2015"]
+
+        db = sqlite3.connect(db_path)
+        db.execute("UPDATE movie SET title = ? WHERE slug = ?", ("Brand New Title", "disorder-2015"))
+        db.commit()
+        db.close()
+
+        _status, body = _get(base, "/api/search?q=disorder")
+        assert json.loads(body) == []
+
+        _status, body = _get(base, "/api/search?q=brand")
+        assert [c["id"] for c in json.loads(body)] == ["disorder-2015"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_person_index_invalidates_on_relevant_change(tmp_path):
+    db_path = tmp_path / "letterboxd.db"
+    img_dir = tmp_path / "static" / "img"
+    img_dir.mkdir(parents=True)
+    _make_db(db_path)
+    serve.configure(db_path, img_dir)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _status, body = _get(base, "/api/person?q=new-person-1")
+        assert json.loads(body) == []
+
+        _insert_movie(db_path, "new-film-2024", "New Film", liked_by=150, directors=["new-person-1"], enriched_at=2)
+
+        _status, body = _get(base, "/api/person?q=new-person-1")
+        cards = json.loads(body)
+        assert [c["id"] for c in cards] == ["new-film-2024"]
+    finally:
+        server.shutdown()
+        server.server_close()
