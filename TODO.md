@@ -6,16 +6,6 @@ Next: 26
 
 
 
-### TOOL-19 · P1 · Autotag deletes originals after accepting unrelated existing outputs
-
-- **Area:** Data
-- **Where:** `src/tool/music/autotag.py:63`, `src/tool/music/autotag.py:85`, `src/tool/music/transcode.py:41`, `tests/music/test_autotag.py:125`
-- **Problem:** _remux returns any existing same-stem output. With --delete-source, process accepts it when probe_audio sees an audio header and then removes the original; provenance and duration are not compared. Real FFmpeg/Mutagen proof: explicitly process song.webm containing 2.008 seconds of 440 Hz audio beside an unrelated complete-tagged song.opus containing 0.306 seconds of 880 Hz audio. process(delete_source=True) returned already-complete/remuxed=True, deleted the WebM, and left the unrelated Opus unchanged without conversion or network access. The current test blesses this path with empty files and a mocked probe.
-- **Recommendation:** Distinguish newly created owned remuxes from reused outputs and refuse deletion of a source based only on a preexisting path. Verify intended audio provenance and full coverage before deletion. Replace the shallow regression with two distinct real recordings and a preexisting same-stem target; retain the original on ambiguity.
-- **Fix with:** os-boundaries
-- **Effort:** M
-
-
 
 ### TOOL-21 · P2 · Loudnorm treats a residual offset as the source normalization gain
 
