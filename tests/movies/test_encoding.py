@@ -1362,6 +1362,144 @@ def test_in_place_rolls_back_sidecars_when_replace_fails(tmp_path: Path, monkeyp
     assert removed == [tmp_path / "clip.s3.dut.mks"]
 
 
+def _mock_staged_encode(monkeypatch: pytest.MonkeyPatch, staging: Path, staged_mp4: Path, sidecars: list[Path]) -> None:
+    monkeypatch.setattr(encode, "_stage_encode", lambda *args, **kwargs: (staging, staged_mp4, sidecars))
+
+
+def _manual_task(src: Path, dst: Path, src_identity: tuple[int, int, int, int] | None) -> encode.EncodeTask:
+    info = _probe_info(2.0)
+    return encode.EncodeTask(
+        src=src,
+        dst=dst,
+        info=info,
+        duration=2.0,
+        audio_streams=info.audio_streams,
+        subtitle_streams=[],
+        crop=None,
+        src_identity=src_identity,
+        selection_explicit=True,
+    )
+
+
+def _identity(path: Path) -> tuple[int, int, int, int]:
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+def test_delete_removes_source_with_matching_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    task = _manual_task(src, tmp_path / "clip-encoded-hq.mp4", _identity(src))
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip-encoded-hq.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+
+    ok = encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+
+    assert ok
+    assert not src.exists()
+    assert task.dst.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_delete_refuses_source_changed_mid_flight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    stale_identity = _identity(src)
+    src.write_bytes(b"user replaced this while the encode ran")
+    dst = tmp_path / "clip-encoded-hq.mp4"
+    task = _manual_task(src, dst, stale_identity)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip-encoded-hq.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+
+    ok = encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == b"user replaced this while the encode ran"
+    assert dst.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_delete_refuses_source_without_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    dst = tmp_path / "clip-encoded-hq.mp4"
+    task = _manual_task(src, dst, None)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip-encoded-hq.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+
+    ok = encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == b"original source bytes"
+    assert dst.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_in_place_unlinks_original_with_matching_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    task = _manual_task(src, src, _identity(src))
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+
+    ok = encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+
+    assert ok
+    assert src.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_in_place_refuses_source_changed_mid_flight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    stale_identity = _identity(src)
+    src.write_bytes(b"user replaced this while the encode ran")
+    task = _manual_task(src, src, stale_identity)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+    monkeypatch.setattr(encode, "_source_identity_changed", lambda _task: False)
+
+    ok = encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == b"user replaced this while the encode ran"
+    assert staged_mp4.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_in_place_refuses_source_without_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original source bytes")
+    task = _manual_task(src, src, None)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged_mp4 = staging / "clip.mp4"
+    staged_mp4.write_bytes(b"encoded replacement")
+    _mock_staged_encode(monkeypatch, staging, staged_mp4, [])
+
+    ok = encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+
+    assert not ok
+    assert src.read_bytes() == b"original source bytes"
+    assert staged_mp4.read_bytes() == b"encoded replacement"
+    assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
 def test_expected_output_geometry_applies_crop_and_scale() -> None:
     task = _task(4.0)
     task = dataclasses.replace(task, crop=encode.CropRect(width=640, height=270, x=0, y=45))
