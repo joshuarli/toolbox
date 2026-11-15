@@ -13,7 +13,7 @@ Not started.
 
 - **Area:** deslop · ground
 - **Where:** AGENTS.md, Makefile, .github/workflows/
-- **Problem:** Base fcc8ec6; code lines Python 18.9k (fleet/loc/v1, vendored included); timings not yet measured. Perf gate: decide in Ground whether a user-visible hot path needs a workload.
+- **Problem:** Base fcc8ec6; code lines Python 18.9k (fleet/loc/v1, vendored included); timings not yet measured. Perf gate: decide in Ground whether a user-visible hot path needs a workload. Calibration (2026-11-15): 709 passed and 40 skipped in 24s under pytest-parallel; every skip is a missing host tool (ffmpeg encoders libmp3lame, libopus, libvorbis, libx264, the lavfi demuxer, aac_at, loudnorm, and fio 3.42 or newer: 33 music tests, 3 movie tests, 4 fio tests). Check which of them CI actually runs; a test that skips for a missing tool there is a false pass.
 - **Recommendation:** Run the deslop Ground step. Accept: CI runs make test and is green, and AGENTS.md has a Verification section.
 - **Fix with:** deslop
 - **Effort:** S
@@ -40,7 +40,7 @@ Not started.
 
 - **Area:** deslop · tests
 - **Where:** test suites and CI
-- **Problem:** Coverage and mutation results are unmeasured; no deslop mutation lane exists.
+- **Problem:** Coverage and mutation results are unmeasured; no deslop mutation lane exists. Calibration (2026-11-15): coverage runs serially (pytest -p no:pytest_parallel --cov=src --cov-branch), 68% line and branch combined in 27s; pytest-parallel cannot collect coverage across workers yet (its own DSLP backlog). mutmut is a scratch install from upstream (stuff STUF-83).
 - **Recommendation:** Run the deslop Tests step. Accept: no undispositioned survivor in critical code, the test cost budget holds, and the lane is green where the tools are mirrored.
 - **Fix with:** deslop
 - **Effort:** M
