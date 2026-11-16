@@ -16,7 +16,7 @@ uv run tool --help
 
 Letterboxd browser commands also need `uv sync --extra browser`. The optional dependency resolves to the adjacent shadowdriver Python package.
 
-Run `uv run tool <name> --help` for options. Start with the [movie guide](docs/movies.md), [music guide](docs/music.md), or [disk guide](docs/sd.md).
+Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md), [music guide](docs/music.md), or [disk guide](docs/sd.md).
 
 A normal `tool sd` run erases the selected whole disk. Movie encodes and music transcodes normally write beside their sources; destructive flags change that behavior.
 

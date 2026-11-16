@@ -29,7 +29,7 @@ def configure_parser(p: argparse.ArgumentParser) -> None:
     mode.add_argument("--sidecar", action="store_true", help="write cover.jpg/cover.png beside album files")
     p.add_argument("--dry-run", action="store_true", help="report eligible files without downloads or writes")
     p.add_argument("--force", action="store_true", help="replace existing front artwork")
-    p.add_argument("--size", type=int, choices=(250, 500, 1200), default=1200)
+    p.add_argument("--size", type=int, choices=(250, 500, 1200), default=1200, help="artwork size in pixels (default: 1200)")
     p.add_argument("--no-group-fallback", action="store_true", help="do not borrow cover art from another release in the group")
 
 
