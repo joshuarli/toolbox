@@ -5,7 +5,20 @@ Deslop campaign backlog ([plan](https://github.com/laputa-systems/stuff/blob/mai
 
 ## Report
 
-Not started.
+The local native-tool pass used FFmpeg 9.0.2 and a task-local build of
+fio 3.42 at `ab77643023f5d7e3c1b71a7576a564f368bf577a`. The generated-tone
+test failed on the original loudness command. The null muxer repaired
+the measurement, and FFmpeg's device table enabled the remaining
+audio fixture.
+
+With the repaired pytest-parallel wheel from `3e513b8`, native
+coverage.py 7.16.1 ran the full suite with two workers. All 750 tests
+and five fio subtests passed. Both raw worker files recorded branch
+data from Toolbox before combination. The combined report covered
+5,420 of 7,313 statements and 1,572 of 2,428 branches. The wheel and
+coverage settings are recorded in the
+[calibration report](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop-m2.md).
+Hosted qualification requires Actions billing recovery.
 
 ## Tickets
 
