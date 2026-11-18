@@ -31,5 +31,5 @@ HDR-tagged sources stop by default. `--hdr-policy retag` changes tags without ch
 ## Other conversions
 
 - `movies mkvtomp4` defaults to dry-run. With `--apply`, it copies MP4-compatible streams, converts compatible text subtitles, and extracts unsupported audio/subtitles into sidecars. All outputs are staged before publication; existing paths are preserved. Unsupported or missing video is refused.
-- `movies loudnorm` requests −16 LUFS and −1.5 dBTP. It measures integrated loudness and true peak with FFmpeg's null muxer, then applies a linear gain bounded by the peak limit. An input near target (|gain| < 0.1 dB) is left alone. Invalid measurements fail, and an existing output is skipped.
+- `movies loudnorm` requests −16 LUFS and −1.5 dBTP. It measures integrated loudness and true peak with FFmpeg's null muxer, then applies a linear gain that lands integrated loudness on target without breaching −1.5 dBTP, bounded by the applicable peak limit. An input near target (|gain| < 0.1 dB) is left alone. Invalid measurements fail, and an existing output is skipped.
 - `movies merge-srt DIR` replaces matched MP4/MKV containers with subtitle-bearing versions, then attempts to trash the merged SRT.
