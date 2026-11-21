@@ -1,5 +1,8 @@
 import json
+import math
+import struct
 import subprocess
+import wave
 from pathlib import Path
 
 import pytest
@@ -76,6 +79,30 @@ needs_loudnorm = pytest.mark.skipif(
     "loudnorm" not in ffmpeg_names("-filters") or "aac_at" not in ffmpeg_names("-encoders"),
     reason="loudnorm filter and aac_at encoder required",
 )
+
+
+@pytest.mark.skipif(
+    "loudnorm" not in ffmpeg_names("-filters"),
+    reason="loudnorm filter required",
+)
+def test_measure_gain_reads_a_generated_tone(tmp_path: Path) -> None:
+    source = tmp_path / "tone.wav"
+    sample_rate = 44100
+    samples = (
+        round(4095 * math.sin(math.tau * 1000 * index / sample_rate))
+        for index in range(sample_rate)
+    )
+    with wave.open(str(source), "wb") as tone:
+        tone.setnchannels(1)
+        tone.setsampwidth(2)
+        tone.setframerate(sample_rate)
+        tone.writeframes(b"".join(struct.pack("<h", sample) for sample in samples))
+
+    gain, integrated, peak = loudnorm.measure_gain(source)
+
+    assert gain == pytest.approx(5.05, abs=0.15)
+    assert integrated == pytest.approx(-21.05, abs=0.15)
+    assert peak == pytest.approx(-18.06, abs=0.15)
 
 
 @needs_loudnorm

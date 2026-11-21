@@ -8,7 +8,7 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures" / "generated"
 
 @functools.cache
 def ffmpeg_names(*args: str) -> frozenset[str]:
-    """Names listed by `ffmpeg -encoders` / `ffmpeg -filters`; empty when ffmpeg is missing."""
+    """Names listed by FFmpeg's capability tables. Return empty if FFmpeg is missing."""
     try:
         proc = subprocess.run(["ffmpeg", "-hide_banner", *args], capture_output=True, text=True, timeout=30)
     except OSError:
@@ -17,7 +17,7 @@ def ffmpeg_names(*args: str) -> frozenset[str]:
         return frozenset()
     names = set()
     for line in proc.stdout.splitlines():
-        match = re.match(r"^ [.A-Z]+ (\S+)", line)
+        match = re.match(r"^ [.A-Z]+ +(\S+)", line)
         if match:
             names.add(match.group(1))
     return frozenset(names)
