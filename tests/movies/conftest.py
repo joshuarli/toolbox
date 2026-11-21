@@ -17,7 +17,7 @@ def ffmpeg_names(*args: str) -> frozenset[str]:
         return frozenset()
     names = set()
     for line in proc.stdout.splitlines():
-        match = re.match(r"^ [.A-Z]+ +(\S+)", line)
+        match = re.match(r"^ [ .A-Z]+ +(\S+)", line)
         if match:
             names.add(match.group(1))
     return frozenset(names)
