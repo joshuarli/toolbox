@@ -103,14 +103,18 @@ def parse_fps(r: str) -> float:
         return 0.0
 
 
-def _to_int(value: Any, default: int = 0) -> int:
+def _to_int(value: str | float | None, default: int = 0) -> int:
+    if value is None:
+        return default
     try:
         return int(value)
     except TypeError, ValueError:
         return default
 
 
-def _to_float(value: Any, default: float = 0.0) -> float:
+def _to_float(value: str | float | None, default: float = 0.0) -> float:
+    if value is None:
+        return default
     try:
         return float(value)
     except TypeError, ValueError:

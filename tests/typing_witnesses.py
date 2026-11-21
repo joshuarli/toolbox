@@ -21,3 +21,12 @@ def artist_names_contract() -> None:
 
 def probe_lookup_contract(stream: ProbeStream) -> None:
     stream.get("width").upper()  # ty: ignore[unresolved-attribute]
+
+
+async def browser_tab_contract() -> None:
+    from tool.movies.scraper import wait_page_ready
+
+    class NotATab:
+        async def activate(self) -> None: ...
+
+    await wait_page_ready(NotATab())  # ty: ignore[invalid-argument-type]
