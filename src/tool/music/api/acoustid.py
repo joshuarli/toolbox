@@ -115,7 +115,7 @@ def fetch_acoustid_metadata(duration, fingerprint):
     return res_data.get("results", [])
 
 
-def _date(d: Any) -> str | None:
+def _date(d: object) -> str | None:
     """AcoustID dates are {"year": 2020, "month": 10, "day": 23}; keep as much as is present."""
     if not isinstance(d, dict) or not d.get("year"):
         return None

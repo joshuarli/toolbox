@@ -18,7 +18,7 @@ _RETRY_BACKOFF = 0.5
 class HttpStatusError(RuntimeError):
     """An HTTP response with a non-success status; the body is retained for callers that can use it."""
 
-    def __init__(self, status: int, body: bytes, url: str):
+    def __init__(self, status: int, body: bytes, url: str) -> None:
         self.status = status
         self.body = body
         self.url = url
@@ -36,7 +36,7 @@ def _check_status(status: int, data: bytes, url: str) -> None:
 class RateLimiter:
     """Token bucket rate limiter — 1 token/sec, max burst 1."""
 
-    def __init__(self, rate: float = 1.0):
+    def __init__(self, rate: float = 1.0) -> None:
         self._rate = rate
         self._tokens = 1.0
         self._max_tokens = 1.0
@@ -68,7 +68,7 @@ class Session:
         self,
         user_agent: str = "spotify-playlist/0.1.0 (joshuarli@icloud.com)",
         rate_limiter: RateLimiter | None = None,
-    ):
+    ) -> None:
         self.headers = {"User-Agent": user_agent}
         self.opener = build_opener(HTTPSHandler(context=ssl.create_default_context()))
         self.rate_limiter = rate_limiter

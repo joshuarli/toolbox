@@ -614,7 +614,7 @@ _TELEMETRY_JS = r"""
 """
 
 
-def _metric_map(result: Any) -> dict[str, float]:
+def _metric_map(result: object) -> dict[str, float]:
     if not isinstance(result, dict):
         return {}
     metrics = result.get("metrics")
@@ -628,7 +628,7 @@ def _metric_map(result: Any) -> dict[str, float]:
 
 
 def _summarize_processes(
-    processes: Any,
+    processes: object,
     previous_cpu: dict[str, float],
     interval_s: float,
 ) -> tuple[dict[str, Any], dict[str, float]]:
@@ -665,7 +665,7 @@ def _summarize_processes(
     return summary, current_cpu
 
 
-def _summarize_targets(result: Any) -> dict[str, Any]:
+def _summarize_targets(result: object) -> dict[str, Any]:
     infos = result.get("targetInfos") if isinstance(result, dict) else None
     by_type: dict[str, int] = {}
     if isinstance(infos, list):

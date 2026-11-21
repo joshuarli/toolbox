@@ -179,7 +179,7 @@ _BROWSER_UA = (
 class SpotifyPublicPlaylist:
     """Fetch metadata + tracks for any public Spotify playlist. No auth required."""
 
-    def __init__(self, session: Session | None = None):
+    def __init__(self, session: Session | None = None) -> None:
         self._session = session or Session(user_agent=_BROWSER_UA)
         self._access_token: str | None = None
         self._client_token: str | None = None
