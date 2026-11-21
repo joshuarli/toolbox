@@ -8,6 +8,7 @@ API docs: https://musicbrainz.org/doc/MusicBrainz_API
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from http.client import HTTPException
 from typing import Any
@@ -469,5 +470,5 @@ def _release_types(rg: dict[str, Any]) -> list[str]:
     return [t.lower() for t in [rg.get("primary-type"), *rg.get("secondary-types", [])] if t]
 
 
-def _unique(values) -> list[str]:
-    return list(dict.fromkeys(v for v in values if v))
+def _unique(values: Iterable[str | None]) -> list[str]:
+    return list(dict.fromkeys(v for v in values if v is not None and v))

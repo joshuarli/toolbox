@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -181,7 +181,7 @@ def iter_ffmpeg_progress(lines: Iterable[str]) -> Iterable[FfmpegProgress]:
 
 
 class ProgressDisplay:
-    def __init__(self, enabled: bool):
+    def __init__(self, enabled: bool) -> None:
         self.enabled = enabled
         self.statuses: dict[str, ProgressStatus] = {}
         self.lines_rendered = 0
@@ -775,7 +775,7 @@ def _choose_streams(
     label: str,
     streams: list[probe.ProbeStream],
     default_nums: list[int],
-    describe,
+    describe: Callable[[int, probe.ProbeStream], str],
     *,
     allow_none: bool = False,
     compatible_codecs: set[str] | None = None,

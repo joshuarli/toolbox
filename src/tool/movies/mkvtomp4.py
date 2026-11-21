@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tool.movies.probe import ProbeStream, ffprobe, is_image_video_stream
+from tool.movies.probe import ProbeInfo, ProbeStream, ffprobe, is_image_video_stream
 from tool.movies.publish import publish_outputs
 
 # ── codec support matrices for MP4 remux ────────────────────────────────
@@ -90,17 +90,14 @@ def _ext_format(codec: str) -> tuple[str, str | None]:
 # ── helpers ─────────────────────────────────────────────────────────────
 
 
-def _container_is_mkv(info) -> bool:
+def _container_is_mkv(info: ProbeInfo) -> bool:
     """Check whether the probed file is a Matroska / WebM container."""
-    raw = info.format.raw if hasattr(info.format, "raw") else info.format
-    fmt = raw.get("format_name", "") if isinstance(raw, dict) else getattr(info.format, "format_name", "")
-    if not fmt:
-        fmt = info.format.raw.get("format_name", "")
+    fmt = info.format.raw.get("format_name", "")
     formats = {f.strip() for f in fmt.split(",")}
     return "matroska" in formats or "webm" in formats
 
 
-def _stream_lang(stream) -> str:
+def _stream_lang(stream: ProbeStream) -> str:
     lang = stream.tags.get("language")
     return str(lang).strip()[:3] if lang else ""
 
@@ -111,7 +108,7 @@ def _safe_sidecar_part(value: str) -> str:
     return safe or "und"
 
 
-def _stream_label(stream) -> str:
+def _stream_label(stream: ProbeStream) -> str:
     """Human-readable label for a stream:  "#0:0  video  (h264)"."""
     codec = stream.codec_name
     stype = stream.codec_type
@@ -122,7 +119,7 @@ def _stream_label(stream) -> str:
     return "  ".join(parts)
 
 
-def _sidecar_name(stem: str, stream, ext: str) -> str:
+def _sidecar_name(stem: str, stream: ProbeStream, ext: str) -> str:
     """Build a sidecar filename:  Movie.s2.eng.dts"""
     lang = _safe_sidecar_part(_stream_lang(stream))
     return f"{stem}.s{stream.index}.{lang}{ext}"
