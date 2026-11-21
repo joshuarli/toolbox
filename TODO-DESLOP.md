@@ -26,16 +26,9 @@ Hosted qualification requires Actions billing recovery.
 
 **Types (DSLP-3, #19).** ty 0.0.99 already ran every rule at error, so the only adopted setting is Ruff `ANN` for src (tests exempt): 81 hits fixed, none false positives. PGH003 (0 hits) and TC (rejected by repo and fleet) were not adopted. Escape hatches went from 119 to 101, and five witnesses were added. Typing the shadowdriver boundary as Protocols with `object` results exposed 11 unchecked uses of browser JS results, now narrowed without changing reachable behavior. A bridge worker (codex gpt-6.1-terra) landed the first two commits, about 8M input tokens over two attempts. It stopped twice: once incomplete, and once on a real but unreachable behavior difference (an object whose `__class__` raises). The parent finished the browser boundary.
 
+**Tests (DSLP-4).** Test-pyramid audit: there are three tiers (Edit, Change, and a manual Scenario tier for real fio, media and disks), recorded in AGENTS.md `## Verification`. The false passes were host-tool skips: the minimal ffmpeg-build FFmpeg ran 709 tests with 41 skipped, while Homebrew FFmpeg runs 746 with 4 skipped (ffmpeg-build FFB-6). Linux CI never installed ffmpeg, which #16 fixed, and fio is absent in CI. The four `none` boundaries (`rename` dry-run and `--apply`, `mkvtomp4` CLI dry-run, `merge-srt`, `generate-library generate`) now have caller-level tests in `tests/movies/test_command_boundaries.py`. Each was proven by an injected fault (rename forced to apply, mkvtomp4 forced to apply, merge-srt skipping the trash, the library entry omitted). Coverage went from 70% to 73% combined, serial (`make coverage`, about 6 min). Mutation used mutmut 3.8.1 over `publish.py` and `sd/__init__.py`, 1,121 mutants, about 19 runner-minutes for the baseline: over the 10-minute trial budget, so no wider sweep ran. Required scope (publication helpers and `sd.validate_target`) went from 63 killed and 30 survived to all killed except two equivalent mutants (`None` for `False` in `os.stat(follow_symlinks=)` and `os.fdopen(closefd=)`). The remaining `sd` survivors are owned by DSLP-6 and DSLP-7 or are display code. Warm `make test`: 95–106s against a 95–103s baseline at the same load, and the new tests cost about 1.2s. No `make mutants-diff` or CI mutation lane was added: hosted Actions cannot start, so no recipe can be qualified there. A bridge worker (codex gpt-6.1-terra) did this in one attempt, about 9.8M input tokens.
+
 ## Tickets
-
-### DSLP-4 · P2 · Tests: coverage, boundary gaps, mutation
-
-- **Area:** deslop · tests
-- **Where:** test suites and CI
-- **Problem:** Coverage and mutation results are unmeasured; no deslop mutation lane exists. Calibration (2026-11-15): coverage runs serially (pytest -p no:pytest_parallel --cov=src --cov-branch), 68% line and branch combined in 27s; pytest-parallel cannot collect coverage across workers yet (its own DSLP backlog). mutmut is a scratch install from upstream (stuff STUF-83).
-- **Recommendation:** Run the deslop Tests step. Accept: no undispositioned survivor in critical code, the test cost budget holds, and the lane is green where the tools are mirrored.
-- **Fix with:** deslop
-- **Effort:** M
 
 ### DSLP-5 · P2 · Dead code: tools and debloat
 
