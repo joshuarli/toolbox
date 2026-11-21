@@ -559,7 +559,7 @@ def test_search_raises_typed_error_on_valid_json_error_body(monkeypatch, status_
     body = json.dumps({"error": {"code": 503, "message": "rate limited"}}).encode()
     base = status_server(503, body)
     monkeypatch.setattr(musicbrainz, "MB_BASE", base)
-    monkeypatch.setattr(musicbrainz, "_session", Session())
+    monkeypatch.setattr(musicbrainz, "_session", Session(user_agent="test/1.0"))
     with pytest.raises(MusicBrainzRequestError) as excinfo:
         musicbrainz.search("recording:(x)")
     assert excinfo.value.__cause__ is not None
@@ -569,7 +569,7 @@ def test_search_raises_typed_error_on_valid_json_error_body(monkeypatch, status_
 def test_search_raises_typed_error_on_404(monkeypatch, status_server) -> None:
     base = status_server(404, b'{"error": "not found"}')
     monkeypatch.setattr(musicbrainz, "MB_BASE", base)
-    monkeypatch.setattr(musicbrainz, "_session", Session())
+    monkeypatch.setattr(musicbrainz, "_session", Session(user_agent="test/1.0"))
     with pytest.raises(MusicBrainzRequestError):
         musicbrainz.release_candidates("1db8dba2-0d42-43e2-94d7-0a6a8df7d2d7")
 
@@ -577,5 +577,5 @@ def test_search_raises_typed_error_on_404(monkeypatch, status_server) -> None:
 def test_search_parses_valid_json_on_200(monkeypatch, status_server) -> None:
     base = status_server(200, json.dumps({"recordings": []}).encode())
     monkeypatch.setattr(musicbrainz, "MB_BASE", base)
-    monkeypatch.setattr(musicbrainz, "_session", Session())
+    monkeypatch.setattr(musicbrainz, "_session", Session(user_agent="test/1.0"))
     assert musicbrainz.search("recording:(x)") == []
