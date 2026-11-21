@@ -409,7 +409,7 @@ def autotag_match(filepath: str) -> AutotagMatch | None:
     if not is_writable(filepath):
         return None
     duration, fingerprint = get_audio_fingerprint(filepath)
-    if not (duration and fingerprint):
+    if duration is None or fingerprint is None or not (duration and fingerprint):
         return None
 
     current = read_tags(filepath)
@@ -484,7 +484,7 @@ def run(args: argparse.Namespace) -> None:
     print(f"Analyzing {args.file}...")
     duration, fingerprint = get_audio_fingerprint(args.file)
 
-    if not (duration and fingerprint):
+    if duration is None or fingerprint is None or not (duration and fingerprint):
         return
 
     try:

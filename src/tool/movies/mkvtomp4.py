@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tool.movies.probe import ProbeStream, ffprobe, is_image_video_stream
+from tool.movies.probe import ProbeInfo, ProbeStream, ffprobe, is_image_video_stream
 from tool.movies.publish import publish_outputs
 
 # ── codec support matrices for MP4 remux ────────────────────────────────
@@ -90,12 +90,9 @@ def _ext_format(codec: str) -> tuple[str, str | None]:
 # ── helpers ─────────────────────────────────────────────────────────────
 
 
-def _container_is_mkv(info) -> bool:
+def _container_is_mkv(info: ProbeInfo) -> bool:
     """Check whether the probed file is a Matroska / WebM container."""
-    raw = info.format.raw if hasattr(info.format, "raw") else info.format
-    fmt = raw.get("format_name", "") if isinstance(raw, dict) else getattr(info.format, "format_name", "")
-    if not fmt:
-        fmt = info.format.raw.get("format_name", "")
+    fmt = info.format.raw.get("format_name", "")
     formats = {f.strip() for f in fmt.split(",")}
     return "matroska" in formats or "webm" in formats
 

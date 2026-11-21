@@ -18,13 +18,13 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import fields
-from typing import Any
 
 from mutagen import File as MutagenFile
 from mutagen._vorbis import VCommentDict
 from mutagen.flac import FLAC
 from mutagen.id3 import (
     ID3,
+    TCON,
     TIPL,
     TMCL,
     TPOS,
@@ -33,6 +33,7 @@ from mutagen.id3 import (
     UFID,
     Frames,
     ID3NoHeaderError,
+    TextFrame,
 )
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, AtomDataType, MP4FreeForm, MP4Tags
@@ -204,8 +205,8 @@ def _read_vorbis(tags: VCommentDict) -> dict[str, list[str]]:
     return values
 
 
-def _id3_text(frame: Any) -> list[str]:
-    return [str(t) for t in (frame.genres if frame.FrameID == "TCON" else frame.text)]
+def _id3_text(frame: TextFrame) -> list[str]:
+    return [str(t) for t in (frame.genres if isinstance(frame, TCON) else getattr(frame, "text", []))]
 
 
 def _read_id3(id3: ID3) -> dict[str, list[str]]:
@@ -213,7 +214,7 @@ def _read_id3(id3: ID3) -> dict[str, list[str]]:
     for name in _FIELDS:
         if name in _ID3_FRAMES:
             frame = id3.get(_ID3_FRAMES[name])
-            vals = _id3_text(frame) if frame else []
+            vals = _id3_text(frame) if isinstance(frame, TextFrame) and frame else []
         elif name == "musicbrainz_recordingid":
             ufid = id3.get(f"UFID:{_UFID_OWNER}")
             vals = [ufid.data.decode("ascii", "replace")] if ufid else []

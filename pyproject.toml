@@ -66,6 +66,9 @@ import-not-found = "ignore"
 target-version = "py315"
 src = ["src"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
 [tool.ruff.lint]
 select = [
     "F",      # pyflakes
@@ -85,6 +88,7 @@ select = [
     "TCH",    # flake8-type-checking (move imports to TYPE_CHECKING)
     "PERF",   # perflint
     "FURB",   # refurb
+    "ANN",    # annotations, so ty checks every signature
 ]
 ignore = [
     "E501",

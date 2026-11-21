@@ -37,7 +37,7 @@ def _api_error(error: dict[str, Any]) -> str:
 
 
 
-def get_audio_fingerprint(file_path):
+def get_audio_fingerprint(file_path: str) -> tuple[float | None, str | None]:
     try:
         result = subprocess.run(
             ["fpcalc", "-json", file_path],
@@ -46,7 +46,12 @@ def get_audio_fingerprint(file_path):
             check=True,
         )
         data = json.loads(result.stdout)
-        return data.get("duration"), data.get("fingerprint")
+        duration = data.get("duration")
+        fingerprint = data.get("fingerprint")
+        return (
+            float(duration) if isinstance(duration, int | float) and not isinstance(duration, bool) else None,
+            fingerprint if isinstance(fingerprint, str) else None,
+        )
     except subprocess.CalledProcessError as e:
         print(f"Error executing fpcalc: {e.stderr.strip()}", file=sys.stderr)
         sys.exit(1)
@@ -85,7 +90,7 @@ def ensure_acoustid_key() -> bool:
     return True
 
 
-def fetch_acoustid_metadata(duration, fingerprint):
+def fetch_acoustid_metadata(duration: float, fingerprint: str) -> list[dict[str, Any]]:
     """Queries AcoustID API for MusicBrainz recordings, release groups, releases and tracks.
 
     Raises `AcoustIDError` when the service rejects the request.

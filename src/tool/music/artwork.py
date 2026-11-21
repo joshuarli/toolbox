@@ -4,6 +4,7 @@ import base64
 
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
+from mutagen._vorbis import VCommentDict
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, PictureType
 from mutagen.mp3 import MP3
@@ -16,7 +17,7 @@ _OGG_TYPES = (OggFLAC, OggOpus, OggVorbis)
 _ART_TYPES = (FLAC, MP3, MP4, *_OGG_TYPES)
 
 
-def _has_art(audio) -> bool:
+def _has_art(audio: object) -> bool:
     if isinstance(audio, FLAC):
         return bool(audio.pictures)
     if isinstance(audio, MP3):
@@ -24,7 +25,8 @@ def _has_art(audio) -> bool:
     if isinstance(audio, MP4):
         return bool(audio.tags and audio.tags.get("covr"))
     if isinstance(audio, _OGG_TYPES):
-        return bool(audio.tags and (audio.tags.get("metadata_block_picture") or audio.tags.get("coverart")))
+        tags = audio.tags
+        return isinstance(tags, VCommentDict) and bool(tags.get("metadata_block_picture") or tags.get("coverart"))
     return False
 
 
