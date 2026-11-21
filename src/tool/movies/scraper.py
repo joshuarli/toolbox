@@ -908,10 +908,11 @@ async def discover_people(
             try:
                 await tab.activate()
                 await tab.navigate(f"https://letterboxd.com/{path}/")
+                readiness_timed_out = False
                 try:
                     await wait_for_selector(tab, 'a[href*="/film/"]', timeout=15)
                 except TimeoutError:
-                    pass
+                    readiness_timed_out = True
                 await asyncio.sleep(1)
                 title = await _evaluate_text(tab, "document.title")
                 if "Just a moment" in title:
@@ -926,6 +927,13 @@ async def discover_people(
                     db.executemany("INSERT OR IGNORE INTO movie(slug) VALUES (?)", [(s,) for s in sorted(slugs)])
                     after = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
                     new_films += after - before
+                if readiness_timed_out or not slugs:
+                    # A timed-out render may be partial, and the page model has no
+                    # reliable empty-filmography marker, so zero links is
+                    # inconclusive: leave it for a later run.
+                    print(f"  [discover] {path}: no film links, retrying later", file=sys.stderr)
+                    state.person_attempted.add(path)
+                    continue
                 db.execute("UPDATE person SET expanded_at = ? WHERE path = ?", (_now_ms(), path))
                 db.commit()
                 expanded += 1
