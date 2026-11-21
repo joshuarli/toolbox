@@ -134,15 +134,6 @@ Hosted qualification requires Actions billing recovery.
 - **Fix with:** security
 - **Effort:** S
 
-### DSLP-22 · P3 · generate-library keeps a second movie-metadata pipeline beside the Letterboxd library
-
-- **Area:** Needs owner · movies
-- **Where:** src/tool/movies/generate_movie_library.py (507 lines), src/tool/movies/cli.py:303-310, docs/movies.md:16
-- **Problem:** Walk-back candidate from the dead-code pass. `generate-library generate DIR` probes local files, fetches posters and metadata from TMDb into `movie-library-data/`, and writes a static `library.html` into the current directory; `generate-library fetch` does one title. The Letterboxd database plus `serve` and `fetch-images` already provide the browsable library, so this is a parallel metadata system with its own cache, its own HTML, a committed TMDb key (filed separately), and 10% test coverage before DSLP-4. It is live and documented, so removing it drops a user-visible command.
-- **Recommendation:** Owner decides: delete `generate-library` and `generate_movie_library.py` (and the `library.html` .gitignore line) if `serve` covers the use, or keep it and fix the key ticket. Accept for deletion: `rg -n 'generate.library|generate_movie_library' src tests docs` is empty and `make test` passes.
-- **Fix with:** delete
-- **Effort:** S
-
 ### DSLP-23 · P3 · every command imports all movie and music modules before parsing
 
 - **Area:** cli · startup
@@ -150,15 +141,6 @@ Hosted qualification requires Actions billing recovery.
 - **Problem:** `tool.cli` imports both command packages eagerly, and each package's cli.py imports every implementation module (scraper, serve, encode, scan, tags, mutagen and so on) so it can register handlers. `python -X importtime -m tool --help` attributes 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46–0.55 s wall for `--help` (5 runs, 2026-11-20, macOS arm64, host load 39, so absolute numbers are noisy). Every invocation, including `--help`, `sd`, and quick `music audit` calls, pays it.
 - **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
 - **Fix with:** make-it-fast
-- **Effort:** S
-
-### DSLP-25 · P3 · serve binds all interfaces by default
-
-- **Area:** Needs owner · movies
-- **Where:** src/tool/movies/cli.py:313, src/tool/movies/serve.py:598-602, docs/movies-letterboxd.md
-- **Problem:** `--host` defaults to `""`, so `tool movies serve` exposes the library pages and JSON APIs (`/api/movies`, `/api/search`, `/api/person`) to every host on the network, with no authentication. The docs already say so. Changing the default is a CLI contract change for anyone who opens the library from another device.
-- **Recommendation:** Owner decides: default to `127.0.0.1` and keep LAN access as an explicit `--host 0.0.0.0` (recommended), or keep the current default. Accept for the change: a parser test asserting the loopback default, and docs/movies-letterboxd.md updated.
-- **Fix with:** security
 - **Effort:** S
 
 ### DSLP-19 · P4 · browser setup failures leak tabs and the browser
