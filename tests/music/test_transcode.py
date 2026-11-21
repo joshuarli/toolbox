@@ -1,5 +1,8 @@
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,6 +10,7 @@ import pytest
 from tool.music.transcode import (
     _BITRATE,
     AAC_EXT,
+    TranscodePlan,
     main,
     probe_audio,
     probe_codec,
@@ -15,6 +19,11 @@ from tool.music.transcode import (
     transcode_destination,
     transcode_to_aac,
 )
+
+
+def _interrupt_after_writing(cmd, **_kwargs):
+    Path(cmd[-1]).write_bytes(b"partial")
+    raise subprocess.CalledProcessError(1, cmd)
 
 
 class TestProbeAudio:
@@ -120,6 +129,41 @@ class TestTranscodeToAac:
         with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "ffmpeg")):
             result = transcode_to_aac("input.flac")
             assert result is None
+
+
+class TestInterruptedTranscode:
+    def test_failed_encode_leaves_no_output(self, flac_file, tmp_path):
+        dst = tmp_path / "out.m4a"
+
+        with patch("subprocess.run", side_effect=_interrupt_after_writing):
+            assert transcode_to_aac(flac_file, dst=str(dst)) is None
+
+        assert not dst.exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["test.flac"]
+
+    def test_failed_overwrite_preserves_existing_output(self, flac_file, tmp_path):
+        dst = tmp_path / "out.m4a"
+        dst.write_bytes(b"original")
+
+        with patch("subprocess.run", side_effect=_interrupt_after_writing):
+            assert transcode_to_aac(flac_file, dst=str(dst), overwrite=True) is None
+
+        assert dst.read_bytes() == b"original"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.m4a", "test.flac"]
+
+    def test_failed_remux_leaves_no_output(self, tmp_path):
+        src = tmp_path / "song.webm"
+        src.touch()
+        dst = tmp_path / "song.opus"
+
+        with (
+            patch("tool.music.transcode.plan_transcode", return_value=TranscodePlan(str(dst), copy=True)),
+            patch("subprocess.run", side_effect=_interrupt_after_writing),
+        ):
+            assert transcode(str(src)) is None
+
+        assert not dst.exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["song.webm"]
 
 
 class TestRemuxExtension:
