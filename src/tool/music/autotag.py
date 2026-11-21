@@ -6,7 +6,6 @@ rest.  Ambiguous matches are reported for `music tag` rather than guessed.
 """
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
@@ -26,6 +25,7 @@ from tool.music.scan import collect_files
 from tool.music.tag import autotag_match
 from tool.music.tags import TagWriteError, is_writable, read_tags
 from tool.music.transcode import (
+    probe_codec,
     remux_extension,
     transcode,
     transcode_destination,
@@ -62,38 +62,33 @@ STATUS_TEXT = {
 }
 
 
-def _remux(src: str) -> str | None:
-    """Use an existing conversion, or create one, and return the taggable path."""
+# Decoded PCM frames a stream-copy remux may add or drop at either end, measured
+# with FFmpeg 9.0.2 over every remux_extension mapping.  FLAC, ALAC and MP3
+# remux byte-identically; Opus differs by at most 64 frames, Vorbis by 128, and
+# AAC by 992 (bounded here at one 1024-sample AAC frame).
+_REMUX_PADDING_FRAMES = {"opus": 64, "vorbis": 128, "aac": 1024}
+
+
+@dataclass(frozen=True)
+class _Conversion:
+    target: str | None
+    verified: bool = False
+    reason: str | None = None
+
+
+def _remux(src: str) -> _Conversion:
+    """Reuse a conversion of *src* only when it verifies, or create a new one."""
     dst = transcode_destination(src)
     if os.path.lexists(dst):
-        return dst
-    return transcode(src)
+        reason = _remux_verified(src, dst)
+        if reason is not None:
+            return _Conversion(None, reason=f"collision: {dst} is not this source's conversion ({reason})")
+        return _Conversion(dst, verified=True)
+    return _Conversion(transcode(src))
 
 
-def _duration_seconds(path: str) -> float | None:
-    try:
-        result = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "quiet",
-                "-print_format",
-                "json",
-                "-show_entries",
-                "format=duration",
-                path,
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        value = json.loads(result.stdout).get("format", {}).get("duration")
-        return float(value) if value is not None else None
-    except (subprocess.CalledProcessError, OSError, json.JSONDecodeError, TypeError, ValueError):
-        return None
-
-
-def _pcm_payload(path: str) -> bytes | None:
+def _decoded_pcm(path: str) -> tuple[bytes, int] | None:
+    """Decode *path* to PCM as (payload, sample-frame width), or None on failure."""
     try:
         result = subprocess.run(
             [
@@ -118,43 +113,75 @@ def _pcm_payload(path: str) -> bytes | None:
     except (subprocess.CalledProcessError, OSError):
         return None
     wav = result.stdout
+    fmt = wav.find(b"fmt ")
     marker = wav.find(b"data")
-    if marker == -1:
+    if fmt == -1 or marker == -1 or len(wav) < fmt + 22:
         return None
-    return wav[marker + 8 :]
+    frame_bytes = int.from_bytes(wav[fmt + 20 : fmt + 22], "little")
+    if frame_bytes <= 0:
+        return None
+    return wav[marker + 8 :], frame_bytes
 
 
-def _same_audio(src_payload: bytes, target_payload: bytes) -> bool:
-    if src_payload == target_payload:
-        return True
-    window = 4096
-    shingle_start = min(len(src_payload) // 2, 8192)
-    shingle = src_payload[shingle_start : shingle_start + window]
-    if len(shingle) < window // 2:
-        return False
-    offset = target_payload.find(shingle)
-    if offset == -1:
-        return False
-    delta = shingle_start - offset
-    src_start = max(delta, 0)
-    target_start = max(-delta, 0)
-    overlap = min(len(src_payload) - src_start, len(target_payload) - target_start)
-    return src_payload[src_start : src_start + overlap] == target_payload[target_start : target_start + overlap]
+def _first_mismatch(src: bytes, target: bytes, width: int, src_start: int, target_start: int, frames: int) -> int:
+    src_view = memoryview(src)[src_start * width : (src_start + frames) * width]
+    target_view = memoryview(target)[target_start * width : (target_start + frames) * width]
+    if src_view == target_view:
+        return frames
+    low, high = 0, frames
+    while low < high:
+        middle = (low + high + 1) // 2
+        if src_view[: middle * width] == target_view[: middle * width]:
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+def _frame_slack(src: bytes, target: bytes, width: int) -> int | None:
+    """Fewest leading and trailing frames to ignore so the overlap matches exactly."""
+    src_frames = len(src) // width
+    target_frames = len(target) // width
+    shifts = {0}
+    for anchor in (min(src_frames // 2, 4096), min(src_frames // 3, 2048), min(src_frames // 4, 8192)):
+        shingle = bytes(memoryview(src)[anchor * width : (anchor + 64) * width])
+        if len(shingle) < 64 * width:
+            continue
+        position = target.find(shingle)
+        while position != -1:
+            if position % width == 0:
+                shifts.add(anchor - position // width)
+                break
+            position = target.find(shingle, position + 1)
+    best = None
+    for shift in shifts:
+        src_start = max(shift, 0)
+        target_start = max(-shift, 0)
+        common = min(src_frames - src_start, target_frames - target_start)
+        if common <= 0:
+            continue
+        matched = _first_mismatch(src, target, width, src_start, target_start, common)
+        if matched <= 0:
+            continue
+        slack = abs(shift) + (src_frames - src_start - matched) + (target_frames - target_start - matched)
+        if best is None or slack < best:
+            best = slack
+    return best
 
 
 def _remux_verified(src: str, target: str) -> str | None:
-    """Return None when *target* provably carries *src*'s audio, else the reason it does not."""
-    src_duration = _duration_seconds(src)
-    target_duration = _duration_seconds(target)
-    if src_duration is None or target_duration is None:
-        return "could not measure both files' durations"
-    if abs(src_duration - target_duration) > max(0.5, 0.01 * src_duration):
-        return f"duration mismatch ({src_duration:.2f}s source vs {target_duration:.2f}s target)"
-    src_payload = _pcm_payload(src)
-    target_payload = _pcm_payload(target)
-    if src_payload is None or target_payload is None:
+    """Return None when *target* carries all of *src*'s decoded audio, else the reason it does not."""
+    decoded_src = _decoded_pcm(src)
+    decoded_target = _decoded_pcm(target)
+    if decoded_src is None or decoded_target is None:
         return "could not decode audio from both files"
-    if not _same_audio(src_payload, target_payload):
+    src_pcm, src_width = decoded_src
+    target_pcm, target_width = decoded_target
+    if src_width != target_width:
+        return "decoded audio differs; the target is not this conversion"
+    slack = _frame_slack(src_pcm, target_pcm, src_width)
+    allowed = _REMUX_PADDING_FRAMES.get(probe_codec(src) or "", 0)
+    if slack is None or slack > allowed:
         return "decoded audio differs; the target is not this conversion"
     return None
 
@@ -173,15 +200,16 @@ def process(src: str, *, delete_source: bool) -> Outcome:
     if not is_writable(src):
         if remux_extension(src) is None:
             return Outcome("needs-conversion", src)
-        converted = _remux(src)
-        if converted is None:
-            return Outcome("failed", src)
-        target = converted
+        conversion = _remux(src)
+        if conversion.target is None:
+            return Outcome("failed", src, reason=conversion.reason)
+        target = conversion.target
         remuxed = True
         if delete_source:
-            reason = _remux_verified(src, target)
-            if reason is not None:
-                return Outcome("failed", src, target=target, remuxed=True, reason=reason)
+            if not conversion.verified:
+                reason = _remux_verified(src, target)
+                if reason is not None:
+                    return Outcome("failed", src, target=target, remuxed=True, reason=reason)
             try:
                 os.remove(src)
             except OSError as exc:
