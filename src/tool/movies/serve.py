@@ -678,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def run(host: str = "", port: int = 8000) -> None:
+def run(host: str, port: int) -> None:
     configure(db_path(), data_dir() / "static" / "img")
     ensure_fts()
     print(f"http://localhost:{port}")
