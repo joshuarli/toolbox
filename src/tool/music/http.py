@@ -66,7 +66,7 @@ class Session:
 
     def __init__(
         self,
-        user_agent: str = "spotify-playlist/0.1.0 (joshuarli@icloud.com)",
+        user_agent: str,
         rate_limiter: RateLimiter | None = None,
     ) -> None:
         self.headers = {"User-Agent": user_agent}
