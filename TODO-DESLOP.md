@@ -20,16 +20,9 @@ coverage settings are recorded in the
 [calibration report](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop-m2.md).
 Hosted qualification requires Actions billing recovery.
 
+**Ground (DSLP-1, campaign base fcc8ec6, step base 2067bb2).** Hosted Actions cannot start any job on this repository (account billing); every run since at least 2026-11-15 is red on `main` too, so the owner set the merge gate to local `make lint` and `make test` on macOS arm64 plus a Debian trixie arm64 container. The browser extra now resolves shadowdriver at `../../d/shadowdriver/py` (#16), and both workflows mirror that layout; `lint.yml` previously had no shadowdriver checkout and its uv pin was 0.13.5 against the dev group's 0.13.7. The Ubuntu ffmpeg step matched `ubuntu-latest` while the matrix runs `ubuntu-26.04-arm`, so Linux CI never installed ffmpeg; it now keys on `runner.os`. CI installs no fio, so the four fio integration tests skip there. Locally the usr-installed ffmpeg-build `tools` pair lacks most filters toolbox calls, filed upstream as ffmpeg-build FFB-6. `gha-test-workflow` reports no findings. Timings are in AGENTS.md `## Verification`; the host was at load 49, so the cold and warm numbers are noisy. Python is 18.9k code lines (11.2k source, 14.5k tests by loc). No vendored trees; `src/tool/movies/legacy_assets/` has no reference and goes to Dead code.
+
 ## Tickets
-
-### DSLP-1 · P2 · Ground: baseline, boundaries, and CI test entry point
-
-- **Area:** deslop · ground
-- **Where:** AGENTS.md, Makefile, .github/workflows/
-- **Problem:** Base fcc8ec6; code lines Python 18.9k (fleet/loc/v1, vendored included); timings not yet measured. Perf gate: decide in Ground whether a user-visible hot path needs a workload. Calibration (2026-11-15): 709 passed and 40 skipped in 24s under pytest-parallel; every skip is a missing host tool (ffmpeg encoders libmp3lame, libopus, libvorbis, libx264, the lavfi demuxer, aac_at, loudnorm, and fio 3.42 or newer: 33 music tests, 3 movie tests, 4 fio tests). Check which of them CI actually runs; a test that skips for a missing tool there is a false pass.
-- **Recommendation:** Run the deslop Ground step. Accept: CI runs make test and is green, and AGENTS.md has a Verification section.
-- **Fix with:** deslop
-- **Effort:** S
 
 ### DSLP-2 · P2 · Diagnose: ultrareview into this backlog
 
