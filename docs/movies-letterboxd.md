@@ -14,7 +14,7 @@ Scraping and login use the optional `shadowdriver` integration from the `~/d/sha
 | `search "title or director"` | Searches local film records. |
 | `rename DIR` | Proposes filenames from the closest database match; `--apply` performs the renames. |
 | `fetch-images` | Downloads missing poster/backdrop copies and converts them with `cwebp` under the data directory's `static/img`; placeholder posters are skipped. |
-| `serve` | Serves film pages and movie/search/person APIs on port 8000. The default host binds all interfaces; use `--host 127.0.0.1` for local access. |
+| `serve` | Serves film pages and movie/search/person APIs on port 8000. It binds 127.0.0.1 by default; `--host 0.0.0.0` exposes it, unauthenticated, to the network. |
 | `login`, `kill` | Open the managed profile or stop its background browser process. |
 
 Prefix commands with `uv run tool movies`. Use command help for crawl concurrency, live display, telemetry, and tab rotation options.
