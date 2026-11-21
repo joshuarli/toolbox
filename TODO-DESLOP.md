@@ -1,5 +1,5 @@
 Prefix: DSLP
-Next: 25
+Next: 26
 
 Deslop campaign backlog ([plan](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop.md), tier Calibration). One agent works this file with the `deslop` skill: take the lowest-numbered open ticket whose area does not start with `Needs owner ·`. After DSLP-5, work the open P1 and P2 findings, then fill in `## Report` below.
 
@@ -48,7 +48,7 @@ Hosted qualification requires Actions billing recovery.
 - **Area:** sd · lifecycle
 - **Where:** src/tool/sd/__init__.py:564-600, src/tool/sd/__init__.py:603-620, src/tool/sd/__init__.py:631-656, tests/test_sd.py:545, tests/test_sd.py:598
 - **Problem:** Identity is checked once after unmount by comparing descriptive properties (model, size), not a unique identity. Afterwards `execute_suite` runs six fio processes against `/dev/rdiskN`, each reopening the path, and `run_test` only records a nonzero exit, so a failed read (including a vanished device) is followed by every write workload and the full-device integrity write (lines 650-653). If the medium is pulled and the disk number is reused by another external disk, later writes go to that disk. A mock run with the first workload returning 1 still invoked all six workloads on `/dev/rdisk7`. The run tests mock `prepare_target`, so no test drives confirmation, unmount, identity recheck and the fio launch together (named invariant in AGENTS.md: sd runs only on the confirmed physical removable/external disk).
-- **Recommendation:** Bind the run to a stable identity (for example the diskutil `DiskUUID`/`MediaUUID` or IORegistry entry ID where available, failing closed when absent), revalidate identity, eligibility and unmounted state before each fio launch, and stop launching further workloads after a nonzero fio exit while keeping the failure in the summary. Accept: mock-backed orchestration tests for a swap after confirmation, a swap between workloads, a failed first workload, and a failed unmount, each asserting no subsequent fio command starts; plus a passing safe path.
+- **Recommendation:** In this pass: stop launching further workloads after a nonzero fio exit while keeping the failure in the summary, and recheck eligibility, the existing identity comparison and the unmounted state before each fio launch, failing closed. Add mock-backed orchestration tests for a swap after confirmation, a swap between workloads, a failed first workload and a failed unmount, each asserting that no later fio command starts, plus a passing safe path. Still open afterwards: binding to a stable unique identity (DiskUUID/MediaUUID or the IORegistry entry ID) needs real-device evidence of which field macOS 26 reports for SD readers.
 - **Fix with:** os-boundaries
 - **Effort:** L
 
@@ -61,12 +61,12 @@ Hosted qualification requires Actions billing recovery.
 - **Fix with:** durable-state
 - **Effort:** M
 
-### DSLP-9 · P2 · serve binds all interfaces by default and renders scraped fields as HTML
+### DSLP-9 · P2 · serve renders scraped fields as HTML
 
 - **Area:** movies · serve
-- **Where:** src/tool/movies/serve.py:231-243, src/tool/movies/serve.py:306-324, src/tool/movies/serve.py:598-602, src/tool/movies/cli.py:313
+- **Where:** src/tool/movies/serve.py:231-243, src/tool/movies/serve.py:306-324
 - **Problem:** `cardHtml` interpolates `m.title`, `m.directors`, image URLs and ids into a template string assigned to `innerHTML` (index and person pages), with no escaping; titles and credits are scraped from Letterboxd and stored verbatim (scraper.py:1159). A title containing markup such as `<img src=x onerror=...>` runs script in every viewer's browser, and `--host` defaults to `""` (all interfaces), so the page and its JSON APIs are reachable from the LAN by default. Read-only evidence: the generated index contains both the raw `${m.title}` interpolation and the `innerHTML` sink; no browser payload was executed.
-- **Recommendation:** Build cards with DOM APIs and `textContent`, set `href`/`data-src` via validated attributes, and default `--host` to 127.0.0.1 with all-interfaces as an explicit opt-in (update docs/movies-letterboxd.md). Accept: a serve test with a hostile title asserting the served JS never assigns untrusted fields to innerHTML (or a headless check that the title renders as text), and a test that the default bind address is loopback.
+- **Recommendation:** Build cards with DOM APIs and `textContent`, and set `href`/`data-src` through validated attributes. Accept: a serve test with a hostile title asserting that the served pages never interpolate untrusted fields into innerHTML (or a headless check that the title renders as text). The default bind address is split out as an owner decision (DSLP-25).
 - **Fix with:** security
 - **Effort:** M
 
@@ -176,6 +176,15 @@ Hosted qualification requires Actions billing recovery.
 - **Problem:** `tool.cli` imports both command packages eagerly, and each package's cli.py imports every implementation module (scraper, serve, encode, scan, tags, mutagen and so on) so it can register handlers. `python -X importtime -m tool --help` attributes 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46–0.55 s wall for `--help` (5 runs, 2026-11-20, macOS arm64, host load 39, so absolute numbers are noisy). Every invocation, including `--help`, `sd`, and quick `music audit` calls, pays it.
 - **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
 - **Fix with:** make-it-fast
+- **Effort:** S
+
+### DSLP-25 · P3 · serve binds all interfaces by default
+
+- **Area:** Needs owner · movies
+- **Where:** src/tool/movies/cli.py:313, src/tool/movies/serve.py:598-602, docs/movies-letterboxd.md
+- **Problem:** `--host` defaults to `""`, so `tool movies serve` exposes the library pages and JSON APIs (`/api/movies`, `/api/search`, `/api/person`) to every host on the network, with no authentication. The docs already say so. Changing the default is a CLI contract change for anyone who opens the library from another device.
+- **Recommendation:** Owner decides: default to `127.0.0.1` and keep LAN access as an explicit `--host 0.0.0.0` (recommended), or keep the current default. Accept for the change: a parser test asserting the loopback default, and docs/movies-letterboxd.md updated.
+- **Fix with:** security
 - **Effort:** S
 
 ### DSLP-19 · P4 · browser setup failures leak tabs and the browser
