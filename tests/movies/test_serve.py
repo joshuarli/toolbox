@@ -221,6 +221,45 @@ def test_web_search_reflects_same_count_edit_without_restart(tmp_path):
         server.server_close()
 
 
+HOSTILE = '<img src=x onerror=alert(1)>'
+
+
+def test_hostile_record_fields_never_reach_html_sinks(tmp_path):
+    db_path = tmp_path / "letterboxd.db"
+    img_dir = tmp_path / "static" / "img"
+    img_dir.mkdir(parents=True)
+    _make_db(db_path)
+    _insert_movie(
+        db_path,
+        "evil-film-1999",
+        HOSTILE,
+        liked_by=150,
+        directors=[f"evil-director{HOSTILE}"],
+    )
+    serve.configure(db_path, img_dir)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _status, body = _get(base, "/api/movies?offset=0")
+        cards = {card["id"]: card for card in json.loads(body)}
+        assert cards["evil-film-1999"]["title"] == HOSTILE
+
+        for path in ("/", "/person/"):
+            _status, body = _get(base, path)
+            page = body.decode()
+            for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML"):
+                assert sink not in page, f"{path} builds card markup with {sink}"
+
+        _status, body = _get(base, "/evil-film-1999/")
+        assert HOSTILE not in body.decode()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_person_index_invalidates_on_relevant_change(tmp_path):
     db_path = tmp_path / "letterboxd.db"
     img_dir = tmp_path / "static" / "img"
