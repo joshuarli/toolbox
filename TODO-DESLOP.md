@@ -1,5 +1,5 @@
 Prefix: DSLP
-Next: 23
+Next: 25
 
 Deslop campaign backlog ([plan](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop.md), tier Calibration). One agent works this file with the `deslop` skill: take the lowest-numbered open ticket whose area does not start with `Needs owner ·`. After DSLP-5, work the open P1 and P2 findings, then fill in `## Report` below.
 
@@ -29,6 +29,8 @@ Hosted qualification requires Actions billing recovery.
 **Tests (DSLP-4).** Test-pyramid audit: there are three tiers (Edit, Change, and a manual Scenario tier for real fio, media and disks), recorded in AGENTS.md `## Verification`. The false passes were host-tool skips: the minimal ffmpeg-build FFmpeg ran 709 tests with 41 skipped, while Homebrew FFmpeg runs 746 with 4 skipped (ffmpeg-build FFB-6). Linux CI never installed ffmpeg, which #16 fixed, and fio is absent in CI. The four `none` boundaries (`rename` dry-run and `--apply`, `mkvtomp4` CLI dry-run, `merge-srt`, `generate-library generate`) now have caller-level tests in `tests/movies/test_command_boundaries.py`. Each was proven by an injected fault (rename forced to apply, mkvtomp4 forced to apply, merge-srt skipping the trash, the library entry omitted). Coverage went from 70% to 73% combined, serial (`make coverage`, about 6 min). Mutation used mutmut 3.8.1 over `publish.py` and `sd/__init__.py`, 1,121 mutants, about 19 runner-minutes for the baseline: over the 10-minute trial budget, so no wider sweep ran. Required scope (publication helpers and `sd.validate_target`) went from 63 killed and 30 survived to all killed except two equivalent mutants (`None` for `False` in `os.stat(follow_symlinks=)` and `os.fdopen(closefd=)`). The remaining `sd` survivors are owned by DSLP-6 and DSLP-7 or are display code. Warm `make test`: 95–106s against a 95–103s baseline at the same load, and the new tests cost about 1.2s. No `make mutants-diff` or CI mutation lane was added: hosted Actions cannot start, so no recipe can be qualified there. A bridge worker (codex gpt-6.1-terra) did this in one attempt, about 9.8M input tokens.
 
 **Dead code (DSLP-5).** Tools: vulture 2.16 at 60% and deptry 0.25.1, both from the stuff mirror, plus `rg` liveness checks over src, tests, docs and pyproject. Cut 870 source and 330 test lines with no consumer: the never-wired Spotify playlist client and track resolver (577 source lines and their 38 tests; added in the 2026-09-18 wip commit and never imported by any command), `Session.post`/`post_json` (their only consumer was that client), `legacy_assets/*.js`, `encode.notify_user` and its commented-out call, `probe.mp4_sub_args`, the mutagen type-tier tuples in `music/constants.py`, `verdict.NUM_BANDS`, an unread transcode counter, and the unread `PreflightInfo.fio_version_tuple`. Dependencies removed: runtime `pyobjc-framework-cocoa` (plus `pyobjc-core`, per deptry) and dev `maturin` and `pytest-asyncio`, with the `asyncio_mode` and uvloop `filterwarnings` settings that served only pytest-asyncio; the suite shows no new warnings without them. vulture is clean with a five-group allowlist in `[tool.vulture]`, deptry is clean. Walk-backs filed for the owner: `generate-library` (DSLP-22). DSLP-16's module `main()` parsers stay a P3 finding, since `python -m tool.movies.encode` is a usable entry point. Also filed: the committed TMDb key (DSLP-21).
+
+**Bench.** No benchmarks exist. bench-pyramid outcome audit: the three outcomes toolbox code decides are CLI startup, `music audit`/`scan` per-file overhead, and `movies serve` search latency. Encode, loudnorm, sd, scrape and tag are bound by FFmpeg, fio, network and remote rate limits. None of the three has a workload, oracle or budget (DSLP-24, P4). The one measurement taken: `tool --help` ran in 0.46–0.55 s wall over 5 runs at load 39, and `-X importtime` puts 257 ms in eagerly importing every command module (DSLP-23, P3). No entrypoint was added: the step accepts "no benchmarks" with the outcome list, and adding a harness is new tooling for the owner to schedule.
 
 ## Tickets
 
@@ -167,6 +169,15 @@ Hosted qualification requires Actions billing recovery.
 - **Fix with:** delete
 - **Effort:** S
 
+### DSLP-23 · P3 · every command imports all movie and music modules before parsing
+
+- **Area:** cli · startup
+- **Where:** src/tool/cli.py:1-38, src/tool/movies/cli.py:1-30, src/tool/music/cli.py
+- **Problem:** `tool.cli` imports both command packages eagerly, and each package's cli.py imports every implementation module (scraper, serve, encode, scan, tags, mutagen and so on) so it can register handlers. `python -X importtime -m tool --help` attributes 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46–0.55 s wall for `--help` (5 runs, 2026-11-20, macOS arm64, host load 39, so absolute numbers are noisy). Every invocation, including `--help`, `sd`, and quick `music audit` calls, pays it.
+- **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
+- **Fix with:** make-it-fast
+- **Effort:** S
+
 ### DSLP-19 · P4 · browser setup failures leak tabs and the browser
 
 - **Area:** movies · scrape
@@ -184,4 +195,13 @@ Hosted qualification requires Actions billing recovery.
 - **Recommendation:** Record the shadowdriver revision toolbox was last verified against (CI `ref:` on the second checkout and a line in AGENTS.md), or switch to a git source with `rev` once private git access is available. Accept: CI checks out a named shadowdriver commit.
 - **Fix with:** single-source-of-truth
 - **Effort:** S
+
+### DSLP-24 · P4 · no benchmark covers the outcomes toolbox's own code decides
+
+- **Area:** bench · coverage
+- **Where:** repository (no bench target or harness); AGENTS.md `## Verification` (performance workload: none)
+- **Problem:** bench-pyramid outcome audit, ranked by the risk of a missed regression: (1) CLI startup, paid by every command, unmeasured except the ad hoc importtime run in the sibling startup ticket; (2) `music audit` and `music scan` per-file overhead over a large library: the audit is pure Python and mutagen (1144 files in the owner's library per docs/music-manual-queue.md), while scan adds two ffprobe/ffmpeg passes per file whose orchestration toolbox owns; (3) `movies serve` `/api/search` latency over the shared FTS index (SQLite, query-time popularity). Encode, loudnorm, sd, scrape and tag are bound by FFmpeg, fio, network and remote rate limits, so toolbox code does not decide their time. No harness, workload, fixture or budget exists, so a regression in (1)-(3) cannot be detected or attributed; attribution would use `-X importtime` for (1), cProfile on a synthetic tagged-file corpus for (2), and SQLite `EXPLAIN QUERY PLAN` plus request timing for (3).
+- **Recommendation:** Add one bench entrypoint only when a change targets these paths: start with (1) as paired `tool --help` runs and (2) as `music audit` over a generated corpus of about 1000 small tagged files (built with mutagen from silent FLAC/MP3 fixtures in tests/music/fixtures), with completed-work checks on the reported counts. Accept: a documented command that runs both with 5 interleaved samples and prints ratios against a stored baseline.
+- **Fix with:** make-it-fast
+- **Effort:** M
 
