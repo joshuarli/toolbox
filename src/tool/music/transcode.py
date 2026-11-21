@@ -122,22 +122,25 @@ def _discard(path: str) -> None:
 
 
 def _publish(staged: str, dst: str, *, overwrite: bool) -> bool:
-    """Move *staged* to *dst*, refusing to replace an existing file unless *overwrite*."""
+    """Move *staged* to *dst*, refusing to replace an existing entry unless *overwrite*."""
     try:
         if overwrite:
             os.replace(staged, dst)
             return True
-        os.link(staged, dst)
-    except FileExistsError:
-        return False
+        try:
+            os.link(staged, dst)
+        except FileExistsError:
+            return False
+        except OSError:
+            # exFAT and some network volumes have no hard links; check-then-rename
+            # can replace an entry created in the gap.
+            if os.path.lexists(dst):
+                return False
+            os.rename(staged, dst)
+        return True
     except OSError as exc:
         print(f"error: could not publish {dst}: {exc}", file=sys.stderr)
         return False
-    try:
-        os.unlink(staged)
-    except OSError:
-        pass
-    return True
 
 
 def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str | None:
@@ -151,6 +154,13 @@ def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str 
         return None
 
     staged = _staging_path(dst)
+    try:
+        return _run_staged_remux(filepath, staged, dst, overwrite=overwrite)
+    finally:
+        _discard(staged)
+
+
+def _run_staged_remux(filepath: str, staged: str, dst: str, *, overwrite: bool) -> str | None:
     try:
         subprocess.run(
             [
@@ -173,15 +183,11 @@ def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str 
             check=True,
         )
     except subprocess.CalledProcessError as exc:
-        _discard(staged)
         detail = (exc.stderr or "").strip().splitlines()
         if detail:
             print(detail[-1], file=sys.stderr)
         return None
-    if not _publish(staged, dst, overwrite=overwrite):
-        _discard(staged)
-        return None
-    return dst
+    return dst if _publish(staged, dst, overwrite=overwrite) else None
 
 
 def transcode(
@@ -228,6 +234,13 @@ def transcode_to_aac(filepath: str, dst: str | None = None, *, overwrite: bool =
 
     staged = _staging_path(dst)
     try:
+        return _run_staged_aac(filepath, staged, dst, overwrite=overwrite)
+    finally:
+        _discard(staged)
+
+
+def _run_staged_aac(filepath: str, staged: str, dst: str, *, overwrite: bool) -> str | None:
+    try:
         subprocess.run(
             [
                 "ffmpeg",
@@ -249,13 +262,8 @@ def transcode_to_aac(filepath: str, dst: str | None = None, *, overwrite: bool =
             check=True,
         )
     except subprocess.CalledProcessError:
-        _discard(staged)
         return None
-    if not _publish(staged, dst, overwrite=overwrite):
-        _discard(staged)
-        return None
-
-    return dst
+    return dst if _publish(staged, dst, overwrite=overwrite) else None
 
 
 def configure_parser(p: argparse.ArgumentParser) -> None:
