@@ -400,3 +400,25 @@ class TestMain:
         ):
             main()
         mock_xcode.assert_called_once_with("song.flac", dst=None, overwrite=True, encode=False)
+
+
+class TestStagedPublication:
+    def test_publishes_without_hard_links(self, tmp_path):
+        dst = tmp_path / "output.m4a"
+        with (
+            patch("subprocess.run", side_effect=_write_staged_output),
+            patch("tool.music.transcode.os.link", side_effect=PermissionError("no hard links")),
+        ):
+            result = transcode_to_aac(str(tmp_path / "input.flac"), dst=str(dst))
+        assert result == str(dst)
+        assert dst.read_bytes() == b"staged output"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["output.m4a"]
+
+    def test_interrupted_conversion_leaves_no_staged_file(self, tmp_path):
+        def interrupt(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"partial")
+            raise KeyboardInterrupt
+
+        with patch("subprocess.run", side_effect=interrupt), pytest.raises(KeyboardInterrupt):
+            transcode_to_aac(str(tmp_path / "input.flac"), dst=str(tmp_path / "output.m4a"))
+        assert list(tmp_path.iterdir()) == []
