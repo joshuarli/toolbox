@@ -24,16 +24,9 @@ Hosted qualification requires Actions billing recovery.
 
 **Diagnose (DSLP-2, base 6a65eac).** Ultrareview in four read-only lanes on pi-subagent-bridge (codex gpt-6.1-terra, high): movie file transforms, the Letterboxd library, music, and sd plus CLI and packaging, about 3.8M input tokens in total, then a parent pass re-reading every P1/P2 site. Lanes proposed 25 candidates (two at P1); merged by root cause they became DSLP-6 to DSLP-20: 0 P1, 5 P2, 8 P3, 2 P4. Both P1 candidates were downgraded after reading the code: autotag's truncated-target deletion needs a truncation inside the 1% tolerance (DSLP-8, P2), and merge-srt's temp unlink only reaches a file under its own `.merge-tmp` name (DSLP-13, P3). The recurring theme is that destructive paths trust names and descriptive metadata instead of identities: sd's disk number and diskutil fields, autotag's same-stem conversions, and the movie side commands that bypass publish.py. Docs fixed: `seed-year` was missing from both movie docs, the in-place encode row now says the path is briefly empty, and the autotag deletion check states its real tolerance. Dead-code leads went to DSLP-5. Not covered: real devices, live services, browser execution, and performance (no workload; FFmpeg and fio bound every command).
 
+**Types (DSLP-3, #19).** ty 0.0.99 already ran every rule at error, so the only adopted setting is Ruff `ANN` for src (tests exempt): 81 hits fixed, none false positives. PGH003 (0 hits) and TC (rejected by repo and fleet) were not adopted. Escape hatches went from 119 to 101, and five witnesses were added. Typing the shadowdriver boundary as Protocols with `object` results exposed 11 unchecked uses of browser JS results, now narrowed without changing reachable behavior. A bridge worker (codex gpt-6.1-terra) landed the first two commits, about 8M input tokens over two attempts. It stopped twice: once incomplete, and once on a real but unreachable behavior difference (an object whose `__class__` raises). The parent finished the browser boundary.
+
 ## Tickets
-
-### DSLP-3 · P2 · Types: strict profile and typing findings
-
-- **Area:** deslop · types
-- **Where:** type checker and lint configuration; Python sources
-- **Problem:** The strict-profile candidates in the deslop skill's tools reference have not been measured here.
-- **Recommendation:** Run the deslop Types step. Accept: clean at the adopted profile, escape hatches not increased, witnesses recorded.
-- **Fix with:** deslop
-- **Effort:** M
 
 ### DSLP-4 · P2 · Tests: coverage, boundary gaps, mutation
 
