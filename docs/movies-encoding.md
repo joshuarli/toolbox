@@ -14,7 +14,7 @@ The source quality check skips scores of 72 or higher, except sources flagged `n
 |---|---|
 | Default | Keeps the source and writes a sibling output. |
 | `--delete` | Stages in the destination filesystem, validates structure and the metadata/size/BPP gate, publishes the output and sidecars with no-clobber semantics, and only then removes the source. |
-| `--in-place` | Accepts MP4 inputs, stages in the destination filesystem, validates structure, atomically replaces the original path with the encoded output, and intentionally omits the score gate. |
+| `--in-place` | Accepts MP4 inputs, stages in the destination filesystem, validates structure, renames the source aside, rechecks its identity, then atomically renames the encoded output onto the original path, and intentionally omits the score gate. The original path is briefly empty between the two renames. |
 
 `--delete` and `--in-place` are mutually exclusive and reject `--yes`. `--tmp-dir` selects scratch space for either destructive mode and must be on the same filesystem as each destination; otherwise staging is destination-local. Every final path in a batch — outputs and sidecars — is validated for collisions before any work starts. Publication publishes with `O_EXCL` semantics and rolls back only artifacts created by the operation; an existing destination is never overwritten. A replace happens only while the source still matches the file that was probed (device, inode, mtime, size); otherwise the operation refuses and keeps the staged output.
 
