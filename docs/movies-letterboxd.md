@@ -9,6 +9,7 @@ Scraping and login use the optional `shadowdriver` integration from the `~/d/sha
 | Command | Behavior |
 |---|---|
 | `seed diary.csv` | Adds film slugs from a Letterboxd diary/watchlist CSV export. |
+| `seed-year YEAR` | Adds every film slug from Letterboxd's listing for that year; needs the browser extra. |
 | `scrape [slug]` | Enriches films and discovers films through person pages; an explicit slug disables discovery. SQLite stores unfinished work. |
 | `search "title or director"` | Searches local film records. |
 | `rename DIR` | Proposes filenames from the closest database match; `--apply` performs the renames. |
