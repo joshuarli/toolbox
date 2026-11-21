@@ -8,7 +8,7 @@ Run `uv run tool music --help` or command help for flags.
 | `audit` | Reports complete, missing-identity, missing-album, untagged, and partial files through the shared tag adapter. Read-only and offline; `--json` supports scripting. |
 | `scan` | Reports codecs, bitrate, artwork, tags, spectral heuristics, and mastering flags without writing. See [scan verdicts](music-scan.md). |
 | `tag` | Selects and writes metadata for one file, then renames it to the selected title when the destination is free. `--read` is offline; `--force` refreshes identity; `-y` skips write confirmation. |
-| `autotag` | Skips complete files, remuxes supported containers, and writes unambiguous matches. `--dry-run` lists the queue. `--delete-source` removes the original only after the target verifies as the same recording (duration and decoded audio equivalence), otherwise the source is kept and the failure reported. |
+| `autotag` | Skips complete files, remuxes supported containers, and writes unambiguous matches. `--dry-run` lists the queue. An existing same-stem conversion is reused. `--delete-source` removes the original only after the target's duration is within the larger of 0.5 s or 1% and its decoded audio matches over the span both files share; otherwise the source is kept and the failure reported. |
 | `resolve` | Chooses a release edition for an identified recording. Ambiguous cases remain for `tag`; `--dry-run` lists the queue. |
 | `match-album` | Matches pending files in a folder to a release, then enriches and writes them individually. Later failure can leave earlier files updated. `--dry-run` prints the mapping. |
 | `suggest` | Ranks artists using MusicBrainz and ListenBrainz. It may tag playlist files; `--no-tag` prevents writes. |
