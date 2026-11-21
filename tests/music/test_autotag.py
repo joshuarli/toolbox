@@ -171,15 +171,15 @@ class TestProcess:
         assert outcome.status == "needs-conversion"
         assert called == []
 
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
     def test_existing_remux_is_reused(self, tmp_path, monkeypatch):
-        src = tmp_path / "song.webm"
-        dst = tmp_path / "song.opus"
-        src.touch()
-        dst.touch()
-        monkeypatch.setattr(queue, "read_tags", lambda _: Metadata(title="Song", artist="Artist"))
-        monkeypatch.setattr(queue, "is_writable", lambda _: False)
-        monkeypatch.setattr(queue, "remux_extension", lambda _: ".opus")
-        monkeypatch.setattr(queue, "transcode_destination", lambda _: str(dst))
+        src = tmp_path / "song.mka"
+        _make_flac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.flac"
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-c:a", "copy", str(dst)],
+            check=True,
+        )
         monkeypatch.setattr(queue, "transcode", lambda _: pytest.fail("should reuse existing output"))
         monkeypatch.setattr(queue, "autotag_match", lambda p: AutotagMatch(complete_meta(), "fingerprint"))
 
@@ -187,6 +187,7 @@ class TestProcess:
 
         assert outcome.target == str(dst)
         assert outcome.remuxed is True
+        assert src.exists()
 
     def test_missing_remux_is_created_and_source_kept(self, tmp_path, monkeypatch):
         src = tmp_path / "song.webm"
