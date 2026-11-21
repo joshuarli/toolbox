@@ -1,37 +1,3 @@
-from mutagen.ac3 import AC3
-from mutagen.aiff import AIFF
-from mutagen.dsdiff import DSDIFF
-from mutagen.dsf import DSF
-from mutagen.flac import FLAC
-from mutagen.monkeysaudio import MonkeysAudio
-from mutagen.mp3 import MP3
-from mutagen.musepack import Musepack
-from mutagen.oggflac import OggFLAC
-from mutagen.oggopus import OggOpus
-from mutagen.oggspeex import OggSpeex
-from mutagen.oggvorbis import OggVorbis
-from mutagen.tak import TAK
-from mutagen.trueaudio import TrueAudio
-from mutagen.wave import WAVE
-from mutagen.wavpack import WavPack
-
-# ── Mutagen type-based quality tiers ──────────────────────────────────────
-# Use isinstance(audio, TIER) when you have a mutagen file object.
-# These classify at the *container* level; notably MP4 is absent because
-# it can hold either AAC (lossy) or ALAC (lossless).
-
-LOSSY_HIGH_TYPES = (OggOpus, OggVorbis)
-
-LOSSY_STANDARD_TYPES = (MP3, AC3, Musepack)
-
-LOSSY_ANCIENT_TYPES = (OggSpeex,)
-
-LOSSY_ALL_TYPES = LOSSY_HIGH_TYPES + LOSSY_STANDARD_TYPES + LOSSY_ANCIENT_TYPES
-
-LOSSLESS_TYPES = (FLAC, WAVE, AIFF, WavPack, TrueAudio, MonkeysAudio, TAK, OggFLAC)
-
-DSD_TYPES = (DSF, DSDIFF)
-
 # ── ffprobe codec-name sets (codec level, not container) ──────────────────
 # ffprobe reports the actual audio codec (e.g. "aac", "alac", "pcm_s16le"),
 # which is finer-grained than the container type.  These sets are used by
