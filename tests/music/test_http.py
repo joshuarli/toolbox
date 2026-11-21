@@ -70,18 +70,15 @@ def server() -> Iterator[str]:
 
 
 class TestSessionInit:
-    def test_default_user_agent(self):
-        assert "User-Agent" in Session().headers
-
     def test_custom_user_agent(self):
         assert Session(user_agent="test/1.0").headers["User-Agent"] == "test/1.0"
 
     def test_rate_limiter_optional(self):
-        assert Session().rate_limiter is None
+        assert Session(user_agent="test/1.0").rate_limiter is None
 
     def test_with_rate_limiter(self):
         rl = RateLimiter()
-        assert Session(rate_limiter=rl).rate_limiter is rl
+        assert Session(user_agent="test/1.0", rate_limiter=rl).rate_limiter is rl
 
 
 class TestSessionRequests:
@@ -95,45 +92,45 @@ class TestSessionRequests:
 
     def test_get_rate_limits(self, server):
         rl = MagicMock()
-        Session(rate_limiter=rl).get(server)
+        Session(user_agent="test/1.0", rate_limiter=rl).get(server)
         rl.acquire.assert_called_once()
 
     def test_get_json_and_text(self, server):
-        s = Session()
+        s = Session(user_agent="test/1.0")
         assert s.get_json(f"{server}/a") == {"path": "/a"}
         assert s.get_text(f"{server}/b") == '{"path": "/b"}'
 
     def test_error_status_returns_body(self, server):
         _Handler.statuses = [404]
-        status, data = Session().request("GET", f"{server}/missing")
+        status, data = Session(user_agent="test/1.0").request("GET", f"{server}/missing")
         assert status == 404
         assert json.loads(data) == {"path": "/missing"}
 
     def test_retries_retryable_statuses_then_returns_the_last(self, server, monkeypatch):
         monkeypatch.setattr(time, "sleep", lambda _seconds: None)
         _Handler.statuses = [503, 503, 200]
-        status, _data = Session().request("GET", server, retries=2)
+        status, _data = Session(user_agent="test/1.0").request("GET", server, retries=2)
         assert status == 200
         assert len(_Handler.seen) == 3
         _Handler.statuses = [503, 503]
-        status, _data = Session().request("GET", server, retries=1)
+        status, _data = Session(user_agent="test/1.0").request("GET", server, retries=1)
         assert status == 503
 
     def test_max_bytes_reads_one_byte_past_the_limit(self, server):
-        _status, data = Session().request("GET", server, max_bytes=5)
+        _status, data = Session(user_agent="test/1.0").request("GET", server, max_bytes=5)
         assert len(data) == 6
 
     def test_connection_failure_raises_after_retries(self, monkeypatch):
         monkeypatch.setattr(time, "sleep", lambda _seconds: None)
         with patch.object(Session, "_wait") as wait, pytest.raises(OSError, match=r"Errno|refused"):
-            Session().request("GET", "http://127.0.0.1:1/", retries=1)
+            Session(user_agent="test/1.0").request("GET", "http://127.0.0.1:1/", retries=1)
         assert wait.call_count == 2
 
 
 class TestStatusErrors:
     def test_get_json_raises_status_error_with_body(self, server):
         _Handler.statuses = [503]
-        session = Session()
+        session = Session(user_agent="test/1.0")
         with pytest.raises(HttpStatusError) as excinfo:
             session.get_json(f"{server}/down")
         assert excinfo.value.status == 503
@@ -142,10 +139,10 @@ class TestStatusErrors:
     def test_get_text_raises_status_error(self, server):
         _Handler.statuses = [404]
         with pytest.raises(HttpStatusError):
-            Session().get_text(f"{server}/missing")
+            Session(user_agent="test/1.0").get_text(f"{server}/missing")
 
     def test_low_level_request_still_returns_error_statuses(self, server):
         _Handler.statuses = [404]
-        status, data = Session().request("GET", f"{server}/missing")
+        status, data = Session(user_agent="test/1.0").request("GET", f"{server}/missing")
         assert status == 404
         assert json.loads(data) == {"path": "/missing"}
