@@ -42,8 +42,8 @@ def parse_filename(filename: str) -> tuple[str, int | None, str]:
     return title, year, p.suffix.lstrip(".").lower()
 
 
-def _blob(val) -> list[Any]:
-    return json.loads(zlib.decompress(val, wbits=-15).decode()) if val else []
+def _blob(val: bytes | None) -> list[Any]:
+    return json.loads(zlib.decompress(val, wbits=-15).decode()) if bool(val) else []
 
 
 def _name(slug: str) -> str:
@@ -55,7 +55,7 @@ def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def _title_sim(query: str, row) -> float:
+def _title_sim(query: str, row: sqlite3.Row) -> float:
     """Best title similarity between the query and the row's title + alt_title."""
     q = _normalize(query)
     sim = SequenceMatcher(None, q, _normalize(row["title"] or "")).ratio()
@@ -64,14 +64,14 @@ def _title_sim(query: str, row) -> float:
     return sim
 
 
-def _popularity(row) -> float:
+def _popularity(row: sqlite3.Row) -> float:
     # Bayesian-style: penalise low vote counts, reward both rating and popularity
     r = float(row["rating"] or 0.0)
     n = row["rating_count"] or 0
     return r * math.log10(n + 1)
 
 
-def _row_year(row) -> int | None:
+def _row_year(row: sqlite3.Row) -> int | None:
     # DB stores year as TEXT; coerce to int for comparisons
     try:
         return int(row["year"]) if row["year"] is not None else None
@@ -79,7 +79,7 @@ def _row_year(row) -> int | None:
         return None
 
 
-def _rank_score(row, query_title: str, query_year: int | None) -> float:
+def _rank_score(row: sqlite3.Row, query_title: str, query_year: int | None) -> float:
     """Composite score: title similarity is primary, year match is strong secondary,
     popularity is a weak tiebreaker.  Weights chosen so that an exact year match
     can't be overridden by a popular title with a mediocre name similarity."""
@@ -101,7 +101,7 @@ def _rank_score(row, query_title: str, query_year: int | None) -> float:
     return title_sim * 3.0 + year_bonus * 5.0 + pop * 0.5 + word_bonus
 
 
-def match_confidence(query_title: str, query_year: int | None, row) -> int:
+def match_confidence(query_title: str, query_year: int | None, row: sqlite3.Row) -> int:
     """Return 0-100 confidence that row is the correct match for (query_title, query_year).
 
     Without a year the ceiling is 100 (exact title).  With a year, title accounts
@@ -120,7 +120,7 @@ class ConfidenceBreakdown(TypedDict):
     pop: int
 
 
-def confidence_breakdown(query_title: str, query_year: int | None, row) -> ConfidenceBreakdown:
+def confidence_breakdown(query_title: str, query_year: int | None, row: sqlite3.Row) -> ConfidenceBreakdown:
     """Return the individual score components: title %, year bool|None, pop %."""
     sim = _title_sim(query_title, row)
     pop_pct = round(min(_popularity(row), 25.0) / 25.0 * 100)
@@ -129,12 +129,12 @@ def confidence_breakdown(query_title: str, query_year: int | None, row) -> Confi
     return {"title": round(sim * 100), "year": _row_year(row) == query_year, "pop": pop_pct}
 
 
-def _clean_title(row) -> str:
+def _clean_title(row: sqlite3.Row) -> str:
     """DB title with Unicode whitespace normalised to plain spaces."""
     return re.sub(r"\s+", " ", row["title"] or "").strip()
 
 
-def _director_full_name(directors_blob) -> str | None:
+def _director_full_name(directors_blob: bytes | None) -> str | None:
     """Full display name of the first director, or None if no directors."""
     directors = _blob(directors_blob)
     if not directors:

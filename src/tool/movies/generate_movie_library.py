@@ -6,6 +6,8 @@ import os
 import subprocess
 import urllib.parse
 import urllib.request
+from pathlib import Path
+from typing import Any
 
 from tool.movies.paths import data_dir
 
@@ -13,11 +15,11 @@ MOVIE_EXTENSIONS = {".mkv", ".mp4", ".mov", ".avi", ".wmv", ".flv", ".webm", ".m
 TMDB = "REDACTED-TMDB-KEY"
 
 
-def _poster_dir():
+def _poster_dir() -> Path:
     return data_dir() / "movie-library-data"
 
 
-def get_movie_metadata(query):
+def get_movie_metadata(query: str) -> dict[str, Any] | None:
     poster_dir = _poster_dir()
     if not os.path.exists(poster_dir):
         os.makedirs(poster_dir)
@@ -85,7 +87,7 @@ def get_movie_metadata(query):
     return None
 
 
-def format_size(size_bytes):
+def format_size(size_bytes: int | float) -> str:
     if size_bytes == 0:
         return "0B"
     size_bytes = float(size_bytes)
@@ -98,7 +100,7 @@ def format_size(size_bytes):
     return f"{s}{units[i]}"
 
 
-def get_movie_info(filepath):
+def get_movie_info(filepath: str) -> tuple[dict[str, Any] | None, str | None]:
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", filepath],
@@ -184,7 +186,7 @@ def get_movie_info(filepath):
     return info, None
 
 
-def generate_html(movies):
+def generate_html(movies: list[dict[str, Any]]) -> str:
     css = """
     :root {
         --bg: #f8f9fa;
@@ -448,7 +450,7 @@ def generate_html(movies):
     return html_content
 
 
-def run_generate(directory):
+def run_generate(directory: str) -> None:
     movies = []
     files = [f"{directory}/{f}" for f in os.listdir(directory) if os.path.splitext(f)[1].lower() in MOVIE_EXTENSIONS]
 
@@ -461,7 +463,7 @@ def run_generate(directory):
     for f in files:
         print(f"Processing {f}...", end="\r")
         info, err = get_movie_info(f)
-        if info:
+        if info is not None and info:
             movies.append(info)
         else:
             print(f"\nError processing {f}: {err}")
@@ -473,10 +475,10 @@ def run_generate(directory):
     print("Done! Open library.html to see your library.")
 
 
-def run_fetch(query):
+def run_fetch(query: str) -> None:
     print(f"Fetching metadata for: {query}...")
     meta = get_movie_metadata(query)
-    if meta:
+    if meta is not None and meta:
         print(f"Successfully fetched metadata for: {meta.get('title', query)}")
         print(f"Director: {meta.get('director')}")
         print(f"Year: {meta.get('year')}")
@@ -485,7 +487,7 @@ def run_fetch(query):
         print("Failed to fetch metadata.")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Movie Library Manager")
     subparsers = parser.add_subparsers(dest="command", required=True)
 

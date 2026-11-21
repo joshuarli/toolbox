@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import csv
 import json
@@ -19,6 +20,7 @@ from typing import Any
 import uvloop
 
 from tool.browser_require import require_shadowdriver
+from tool.movies.browser_types import Browser, Tab
 from tool.movies.paths import db_path
 
 DB_PATH = db_path
@@ -88,7 +90,7 @@ _READY_JS = """(function() {
 })()"""
 
 
-async def wait_page_ready(tab, timeout: float = 5) -> None:
+async def wait_page_ready(tab: Tab, timeout: float = 5) -> None:
     # Logged-out sessions never get rating stats (no averagerating anchor,
     # histogram, or production statistics), so skip that wait entirely.
     logged_out = await tab.evaluate("document.body.classList.contains('logged-out')")
@@ -317,7 +319,7 @@ _SCRAPE_JS = r"""
 """
 
 
-async def wait_for_selector(tab, selector: str, timeout: float = 15.0) -> None:
+async def wait_for_selector(tab: Tab, selector: str, timeout: float = 15.0) -> None:
     loop = asyncio.get_running_loop()
     start = loop.time()
     end = start + timeout
@@ -335,7 +337,7 @@ async def wait_for_selector(tab, selector: str, timeout: float = 15.0) -> None:
         await asyncio.sleep(0.1)
 
 
-async def scrape_movie(tab, slug: str) -> dict[str, Any]:
+async def scrape_movie(tab: Tab, slug: str) -> dict[str, Any]:
     # Foreground the tab: sibling worker tabs leave this one backgrounded,
     # and background tabs don't fire the IntersectionObserver that hydrates
     # the LazyPoster (poster stays an empty-poster placeholder forever).
@@ -358,6 +360,8 @@ async def scrape_movie(tab, slug: str) -> dict[str, Any]:
     await wait_page_ready(tab)
 
     info = await tab.evaluate(_SCRAPE_JS)
+    if not isinstance(info, dict):
+        raise RuntimeError(f"unexpected scrape result for /film/{slug}/: {type(info).__name__}")
 
     # LazyPoster React component may not hydrate in scraper context.
     # Reconstruct the CDN poster URL from the data-resolvable-poster-path attributes.
@@ -382,7 +386,7 @@ async def scrape_movie(tab, slug: str) -> dict[str, Any]:
             }})()
         """,
         )
-        if cdn_url and cdn_url.startswith("https://"):
+        if isinstance(cdn_url, str) and cdn_url.startswith("https://"):
             info["posterUrl"] = cdn_url
 
     return info
@@ -614,7 +618,7 @@ _TELEMETRY_JS = r"""
 """
 
 
-def _metric_map(result: Any) -> dict[str, float]:
+def _metric_map(result: object) -> dict[str, float]:
     if not isinstance(result, dict):
         return {}
     metrics = result.get("metrics")
@@ -628,7 +632,7 @@ def _metric_map(result: Any) -> dict[str, float]:
 
 
 def _summarize_processes(
-    processes: Any,
+    processes: object,
     previous_cpu: dict[str, float],
     interval_s: float,
 ) -> tuple[dict[str, Any], dict[str, float]]:
@@ -665,7 +669,7 @@ def _summarize_processes(
     return summary, current_cpu
 
 
-def _summarize_targets(result: Any) -> dict[str, Any]:
+def _summarize_targets(result: object) -> dict[str, Any]:
     infos = result.get("targetInfos") if isinstance(result, dict) else None
     by_type: dict[str, int] = {}
     if isinstance(infos, list):
@@ -676,7 +680,7 @@ def _summarize_targets(result: Any) -> dict[str, Any]:
     return {"total": sum(by_type.values()), "by_type": by_type}
 
 
-async def _telemetry_tab(tab: Any, index: int) -> dict[str, Any]:
+async def _telemetry_tab(tab: Tab, index: int) -> dict[str, Any]:
     try:
         activity, performance = await asyncio.gather(
             tab.evaluate(_TELEMETRY_JS),
@@ -700,12 +704,12 @@ async def _telemetry_tab(tab: Any, index: int) -> dict[str, Any]:
 
 
 async def _telemetry_snapshot(
-    browser: Any,
-    tabs: list[Any],
+    browser: Browser,
+    tabs: list[Tab],
     previous_cpu: dict[str, float],
     previous_at: float,
     started_at: float,
-    progress: Any,
+    progress: Callable[[], object],
 ) -> tuple[dict[str, Any], dict[str, float], float]:
     process_result, target_result = await asyncio.gather(
         browser.command("SystemInfo.getProcessInfo"),
@@ -734,7 +738,7 @@ async def _telemetry_snapshot(
     return snapshot, current_cpu, now
 
 
-async def _telemetry_loop(browser: Any, tabs: list[Any], stop: asyncio.Event, progress: Any) -> None:
+async def _telemetry_loop(browser: Browser, tabs: list[Tab], stop: asyncio.Event, progress: Callable[[], object]) -> None:
     """Print opt-in browser/page telemetry without changing scrape behavior."""
     await asyncio.gather(
         *(tab.command("Performance.enable") for tab in tabs),
@@ -760,13 +764,13 @@ async def _telemetry_loop(browser: Any, tabs: list[Any], stop: asyncio.Event, pr
 
 
 async def _replace_tab(
-    browser: Any,
-    tabs: list[Any],
+    browser: Browser,
+    tabs: list[Tab],
     index: int,
-    old_tab: Any,
+    old_tab: Tab,
     *,
     enable_telemetry: bool,
-) -> Any:
+) -> Tab:
     """Replace one live tab without changing the number of scraper tabs."""
     new_tab = await browser.new_tab()
     tabs[index] = new_tab
@@ -778,7 +782,7 @@ async def _replace_tab(
     return new_tab
 
 
-async def _evaluate_retry(tab, js: str, attempts: int = 3) -> Any:
+async def _evaluate_retry(tab: Tab, js: str, attempts: int = 3) -> object:
     """Evaluate, retrying transient CDP races (execution context destroyed by
     late subframe navigations, etc.) before surfacing the failure."""
     last: Exception | None = None
@@ -790,6 +794,16 @@ async def _evaluate_retry(tab, js: str, attempts: int = 3) -> Any:
             await asyncio.sleep(2)
     assert last is not None
     raise last
+
+
+async def _evaluate_text(tab: Tab, js: str) -> str:
+    """Evaluate *js*; a null result becomes "", any other non-string raises."""
+    value = await _evaluate_retry(tab, js)
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    raise TypeError(f"expected a string from the page, got {type(value).__name__}")
 
 
 @dataclass
@@ -858,12 +872,12 @@ _PERSON_HREFS_JS = (
 
 
 async def discover_people(
-    tab,
+    tab: Tab,
     db: sqlite3.Connection,
     stop: asyncio.Event,
     discovery_done: asyncio.Event,
     state: CrawlState,
-    rotate_tab: Callable[[Any, int], Awaitable[Any]] | None = None,
+    rotate_tab: Callable[[Tab, int], Awaitable[Tab]] | None = None,
     rotate_every: int = 0,
 ) -> tuple[int, int]:
     """Expand unexpanded person pages into new film slugs.
@@ -899,14 +913,14 @@ async def discover_people(
                 except TimeoutError:
                     pass
                 await asyncio.sleep(1)
-                title = await _evaluate_retry(tab, "document.title") or ""
+                title = await _evaluate_text(tab, "document.title")
                 if "Just a moment" in title:
                     # Cloudflare challenge: leave unexpanded and retry it on the next run.
                     state.person_attempted.add(path)
                     await asyncio.sleep(10)
                     continue
-                hrefs = await _evaluate_retry(tab, _PERSON_HREFS_JS)
-                slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs or "")}
+                hrefs = await _evaluate_text(tab, _PERSON_HREFS_JS)
+                slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs)}
                 if slugs:
                     before = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
                     db.executemany("INSERT OR IGNORE INTO movie(slug) VALUES (?)", [(s,) for s in sorted(slugs)])
@@ -958,17 +972,17 @@ async def seed_year(year: int) -> None:
         except (TimeoutError, RuntimeError):
             pass
         await asyncio.sleep(1)
-        title = await _evaluate_retry(tab, "document.title") or ""
+        title = await _evaluate_text(tab, "document.title")
         for _ in range(12):
             if "Just a moment" not in title:
                 break
             await asyncio.sleep(5)
-            title = await _evaluate_retry(tab, "document.title") or ""
+            title = await _evaluate_text(tab, "document.title")
         if "Just a moment" in title:
             print("Cloudflare challenge on the year page; try again later.")
             return
-        hrefs = await _evaluate_retry(tab, _PERSON_HREFS_JS)
-        pages = {int(m.group(1)) for m in page_re.finditer(hrefs or "")}
+        hrefs = await _evaluate_text(tab, _PERSON_HREFS_JS)
+        pages = {int(m.group(1)) for m in page_re.finditer(hrefs)}
         total_pages = max(pages) if pages else 1
         print(f"Year {year}: {total_pages} pages", flush=True)
         new = 0
@@ -980,8 +994,8 @@ async def seed_year(year: int) -> None:
             except (TimeoutError, RuntimeError):
                 pass
             await asyncio.sleep(1)
-            hrefs = await _evaluate_retry(tab, _PERSON_HREFS_JS)
-            slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs or "")}
+            hrefs = await _evaluate_text(tab, _PERSON_HREFS_JS)
+            slugs = {m.group(1) for m in _FILM_HREF_RE.finditer(hrefs)}
             before = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
             db.executemany("INSERT OR IGNORE INTO movie(slug) VALUES (?)", [(s,) for s in sorted(slugs)])
             after = int(db.execute("SELECT COUNT(*) FROM movie").fetchone()[0])
@@ -999,7 +1013,7 @@ async def seed_year(year: int) -> None:
         db.close()
 
 
-async def scrape_from_args(args) -> None:
+async def scrape_from_args(args: argparse.Namespace) -> None:
     single_slug = args.slug
     concurrency = max(1, args.concurrency)
     rotate_tabs_every = int(max(0, getattr(args, "rotate_tabs_every", 0)))
@@ -1077,7 +1091,7 @@ async def scrape_from_args(args) -> None:
     tabs = [tab0] + [await browser.new_tab() for _ in range(concurrency - 1)]
     enable_telemetry = bool(getattr(args, "telemetry", False))
 
-    async def rotate_live_tab(index: int, old_tab: Any, label: str) -> Any:
+    async def rotate_live_tab(index: int, old_tab: Tab, label: str) -> Tab:
         try:
             new_tab = await _replace_tab(
                 browser,
@@ -1106,7 +1120,7 @@ async def scrape_from_args(args) -> None:
         async with lock:
             return claim_next(db, state, single_slug if isinstance(single_slug, str) else None)
 
-    async def worker(tab, tab_index: int) -> None:
+    async def worker(tab: Tab, tab_index: int) -> None:
         nonlocal done, errors
         attempts = 0
         while not stop.is_set():
@@ -1227,7 +1241,7 @@ async def scrape_from_args(args) -> None:
             assert dtab is not None
             discovery_index = len(tabs) - 1
 
-            async def rotate_discovery_tab(current_tab: Any, attempts: int) -> Any:
+            async def rotate_discovery_tab(current_tab: Tab, attempts: int) -> Tab:
                 return await rotate_live_tab(
                     discovery_index,
                     current_tab,

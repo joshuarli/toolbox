@@ -1,4 +1,5 @@
 import re
+import sqlite3
 from pathlib import Path
 
 from tool.movies.search import (
@@ -15,7 +16,7 @@ def _safe(s: str) -> str:
     return re.sub(r'[/\\:*?"<>|]', "", s)
 
 
-def _best_match(title: str, year: int | None):
+def _best_match(title: str, year: int | None) -> sqlite3.Row | None:
     results = search(title, year=year)
     return results[0] if results else None
 
