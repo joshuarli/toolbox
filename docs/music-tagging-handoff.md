@@ -144,7 +144,7 @@ grouped by folder is still missing.
 
 ### 5. External identity sources (last resort)
 
-The repository already has a Spotify client. ISRCs from another provider could be
+An unwired Spotify playlist client was deleted as dead code; recover it with `git show 1df25d2:src/tool/music/api/spotify.py`. ISRCs from another provider could be
 searched against MusicBrainz, which might identify recordings AcoustID lacks. This needs
 credentials, rate-limit handling, and a mapping from the external result to an MB
 recording; treat it as a research spike, not the next pass.

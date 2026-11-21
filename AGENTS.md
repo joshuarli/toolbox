@@ -20,7 +20,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
   - `movies encode` presets, publish and `--delete`/`--in-place`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
   - Letterboxd SQLite schema and crawl state: `tests/movies/test_crawl_state.py`, `test_seed.py`, `test_scraper_*.py`; `serve` HTTP endpoints (`/`, `/api/movies`, `/api/search`, `/api/person`): `tests/movies/test_serve.py`; `fetch-images`: `test_fetch_images.py`.
-  - Audio tag formats and identity writes: `tests/music/test_tags.py`, `test_retag_identity.py`, `test_tag_cli.py`; MusicBrainz, AcoustID and Spotify payloads: `tests/music/api/`; scan verdicts: `test_scan.py`, `test_verdict.py`; transcode: `test_transcode.py`.
+  - Audio tag formats and identity writes: `tests/music/test_tags.py`, `test_retag_identity.py`, `test_tag_cli.py`; MusicBrainz, AcoustID and ListenBrainz payloads: `tests/music/api/`; scan verdicts: `test_scan.py`, `test_verdict.py`; transcode: `test_transcode.py`.
 - Performance workload: none. Commands are bounded by FFmpeg, fio and remote APIs, not by toolbox code.
 - No vendored trees.
 

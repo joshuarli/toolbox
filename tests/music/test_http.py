@@ -109,18 +109,6 @@ class TestSessionRequests:
         assert status == 404
         assert json.loads(data) == {"path": "/missing"}
 
-    def test_post_with_json_body_and_params(self, server):
-        Session().post_json(f"{server}/p", params={"key": "val"}, json_body={"a": 1})
-        [seen] = _Handler.seen
-        assert seen["method"] == "POST"
-        assert seen["path"] == "/p?key=val"
-        assert seen["headers"]["Content-Type"] == "application/json"
-        assert json.loads(seen["body"]) == {"a": 1}
-
-    def test_post_without_body(self, server):
-        Session().post(server)
-        assert _Handler.seen[0]["body"] == b""
-
     def test_retries_retryable_statuses_then_returns_the_last(self, server, monkeypatch):
         monkeypatch.setattr(time, "sleep", lambda _seconds: None)
         _Handler.statuses = [503, 503, 200]
@@ -155,11 +143,6 @@ class TestStatusErrors:
         _Handler.statuses = [404]
         with pytest.raises(HttpStatusError):
             Session().get_text(f"{server}/missing")
-
-    def test_post_json_raises_status_error(self, server):
-        _Handler.statuses = [500]
-        with pytest.raises(HttpStatusError):
-            Session().post_json(f"{server}/p", json_body={"a": 1})
 
     def test_low_level_request_still_returns_error_statuses(self, server):
         _Handler.statuses = [404]
