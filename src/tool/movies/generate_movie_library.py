@@ -6,6 +6,7 @@ import os
 import subprocess
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from tool.movies.paths import data_dir
 
@@ -13,7 +14,7 @@ MOVIE_EXTENSIONS = {".mkv", ".mp4", ".mov", ".avi", ".wmv", ".flv", ".webm", ".m
 TMDB = "ae24337f19d0166cfd8ba973aad4b455"
 
 
-def _poster_dir():
+def _poster_dir() -> Path:
     return data_dir() / "movie-library-data"
 
 
@@ -85,7 +86,7 @@ def get_movie_metadata(query):
     return None
 
 
-def format_size(size_bytes):
+def format_size(size_bytes: int | float) -> str:
     if size_bytes == 0:
         return "0B"
     size_bytes = float(size_bytes)
@@ -448,7 +449,7 @@ def generate_html(movies):
     return html_content
 
 
-def run_generate(directory):
+def run_generate(directory: str) -> None:
     movies = []
     files = [f"{directory}/{f}" for f in os.listdir(directory) if os.path.splitext(f)[1].lower() in MOVIE_EXTENSIONS]
 
@@ -473,7 +474,7 @@ def run_generate(directory):
     print("Done! Open library.html to see your library.")
 
 
-def run_fetch(query):
+def run_fetch(query: str) -> None:
     print(f"Fetching metadata for: {query}...")
     meta = get_movie_metadata(query)
     if meta:
@@ -485,7 +486,7 @@ def run_fetch(query):
         print("Failed to fetch metadata.")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Movie Library Manager")
     subparsers = parser.add_subparsers(dest="command", required=True)
 

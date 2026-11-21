@@ -117,7 +117,7 @@ def _to_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def _to_str(value: Any, default: str = "") -> str:
+def _to_str(value: object, default: str = "") -> str:
     return default if value is None else str(value)
 
 
@@ -137,7 +137,7 @@ class ProbeFormat:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if hasattr(self, key):
             return getattr(self, key)
         return self.raw.get(key, default)
@@ -193,7 +193,7 @@ class ProbeStream:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if hasattr(self, key):
             return getattr(self, key)
         return self.raw.get(key, default)
@@ -217,7 +217,7 @@ class ProbeInfo:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if key == "streams":
             return self.streams
         if key == "format":
