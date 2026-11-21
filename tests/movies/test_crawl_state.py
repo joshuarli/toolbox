@@ -42,6 +42,13 @@ class FakeTab:
         return None
 
 
+class ReadinessTimeoutTab(FakeTab):
+    async def evaluate(self, js: str):
+        if js.startswith("!!document.querySelector("):
+            raise TimeoutError('timed out waiting for selector: a[href*="/film/"]')
+        return await super().evaluate(js)
+
+
 @pytest.fixture
 def no_sleep(monkeypatch):
     real_sleep = asyncio.sleep
@@ -206,6 +213,63 @@ def test_discovery_expands_person_into_new_films(no_sleep) -> None:
     assert done.is_set()
     assert db.execute("SELECT COUNT(*) FROM movie WHERE slug = 'new-film-1'").fetchone()[0] == 1
     assert db.execute("SELECT expanded_at FROM person WHERE path = 'some-person'").fetchone()[0] is not None
+
+
+def test_discovery_retries_person_after_readiness_timeout(no_sleep) -> None:
+    db = _db()
+    _person(db, "slow-person")
+    state = scraper.CrawlState()
+    stop = asyncio.Event()
+    done = asyncio.Event()
+
+    expanded, new_films = asyncio.run(
+        asyncio.wait_for(scraper.discover_people(ReadinessTimeoutTab(), db, stop, done, state), timeout=2)
+    )
+
+    assert (expanded, new_films) == (0, 0)
+    assert done.is_set()
+    assert "slow-person" in state.person_attempted
+    assert db.execute("SELECT expanded_at FROM person WHERE path = 'slow-person'").fetchone()[0] is None
+
+    retry_state = scraper.CrawlState()
+    retry_stop = asyncio.Event()
+    retry_done = asyncio.Event()
+    tab = FakeTab(hrefs="/film/recovered-1/\n/film/recovered-2/\n")
+
+    async def crawl() -> tuple[int, int]:
+        task = asyncio.create_task(scraper.discover_people(tab, db, retry_stop, retry_done, retry_state))
+        for _ in range(1000):
+            await asyncio.sleep(0)
+            if db.execute("SELECT expanded_at FROM person WHERE path = 'slow-person'").fetchone()[0] is not None:
+                for (slug,) in db.execute("SELECT slug FROM movie WHERE enriched_at IS NULL").fetchall():
+                    retry_state.attempted.add(slug)
+                    retry_state.deferred += 1
+                break
+        return await asyncio.wait_for(task, timeout=2)
+
+    expanded_retry, new_films_retry = asyncio.run(crawl())
+
+    assert (expanded_retry, new_films_retry) == (1, 2)
+    assert retry_done.is_set()
+    assert {row[0] for row in db.execute("SELECT slug FROM movie").fetchall()} == {"recovered-1", "recovered-2"}
+    assert db.execute("SELECT expanded_at FROM person WHERE path = 'slow-person'").fetchone()[0] is not None
+
+
+def test_discovery_retries_person_with_no_film_links(no_sleep) -> None:
+    db = _db()
+    _person(db, "empty-person")
+    state = scraper.CrawlState()
+    stop = asyncio.Event()
+    done = asyncio.Event()
+
+    expanded, new_films = asyncio.run(
+        asyncio.wait_for(scraper.discover_people(FakeTab(hrefs=""), db, stop, done, state), timeout=2)
+    )
+
+    assert (expanded, new_films) == (0, 0)
+    assert done.is_set()
+    assert "empty-person" in state.person_attempted
+    assert db.execute("SELECT expanded_at FROM person WHERE path = 'empty-person'").fetchone()[0] is None
 
 
 def test_discovery_treats_cloudflare_as_deferred_not_active(no_sleep) -> None:

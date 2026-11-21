@@ -61,15 +61,6 @@ Hosted qualification requires Actions billing recovery.
 - **Fix with:** durable-state
 - **Effort:** M
 
-### DSLP-10 · P2 · discovery marks a timed-out person page expanded and drops its films
-
-- **Area:** movies · scrape
-- **Where:** src/tool/movies/scraper.py:895-916, tests/movies/test_crawl_state.py:160
-- **Problem:** `discover_people` waits 15 s for film links, swallows `TimeoutError`, reads whatever links exist, and unconditionally sets `expanded_at` and commits (line 914), even when zero links were found. A slow or partially rendered person page is therefore recorded as fully expanded and never revisited, silently shrinking the crawl frontier; only a Cloudflare title is treated as retryable. The existing failure test covers an exception, not this swallowed timeout.
-- **Recommendation:** Treat a readiness timeout or an empty link set as retryable (add to `person_attempted`, leave `expanded_at` NULL) unless the page shows a verified empty filmography marker. Accept: a fake-tab test where the first visit times out with no links and a second visit returns links; assert the person stays unexpanded after the first and its films are inserted after the second.
-- **Fix with:** durable-state
-- **Effort:** M
-
 ### DSLP-11 · P3 · in-place encode empties the original path while the source is renamed aside
 
 - **Area:** movies · encode
