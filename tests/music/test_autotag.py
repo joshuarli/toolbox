@@ -66,6 +66,50 @@ def _make_m4a(path, frequency: int, duration: float) -> None:
     )
 
 
+def _make_flac_mka(path, frequency: int, duration: float) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}",
+            "-c:a",
+            "flac",
+            "-f",
+            "matroska",
+            str(path),
+        ],
+        check=True,
+    )
+
+
+def _make_flac(path, frequency: int, duration: float) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}",
+            "-c:a",
+            "flac",
+            str(path),
+        ],
+        check=True,
+    )
+
+
 class TestProcess:
     def test_complete_file_is_left_alone(self, monkeypatch):
         monkeypatch.setattr(queue, "read_tags", lambda _: complete_meta())
@@ -240,6 +284,55 @@ class TestProcess:
 
         assert outcome.status == "failed"
         assert src.exists()
+
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_existing_unrelated_conversion_is_reported_as_collision(self, tmp_path, monkeypatch):
+        src = tmp_path / "song.mka"
+        _make_aac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.m4a"
+        _make_m4a(dst, 880, 2.0)
+        original = dst.read_bytes()
+
+        def refuse(_):
+            pytest.fail("a colliding conversion must not be tagged")
+
+        monkeypatch.setattr(queue, "autotag_match", refuse)
+
+        outcome = process(str(src), delete_source=False)
+
+        assert outcome.status == "failed"
+        assert "collision" in (outcome.reason or "")
+        assert src.exists()
+        assert dst.read_bytes() == original
+
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_keeps_source_when_target_is_truncated(self, tmp_path, monkeypatch):
+        src = tmp_path / "song.mka"
+        _make_flac_mka(src, 440, 2.0)
+        dst = tmp_path / "song.flac"
+        _make_flac(dst, 440, 1.98)
+        original = dst.read_bytes()
+        monkeypatch.setattr(queue, "autotag_match", lambda p: AutotagMatch(complete_meta(), "fingerprint"))
+
+        outcome = process(str(src), delete_source=True)
+
+        assert outcome.status == "failed"
+        assert "collision" in (outcome.reason or "")
+        assert src.exists()
+        assert dst.read_bytes() == original
+
+    @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="ffmpeg and ffprobe required")
+    def test_delete_source_deletes_when_target_is_exact_remux(self, tmp_path, monkeypatch):
+        src = tmp_path / "song.mka"
+        _make_flac_mka(src, 440, 2.0)
+        monkeypatch.setattr(queue, "autotag_match", lambda p: AutotagMatch(complete_meta(), "fingerprint"))
+
+        outcome = process(str(src), delete_source=True)
+
+        assert outcome.status in {"tagged-release", "tagged-recording"}
+        assert outcome.remuxed is True
+        assert not src.exists()
+        assert (tmp_path / "song.flac").exists()
 
 
 class TestRun:
