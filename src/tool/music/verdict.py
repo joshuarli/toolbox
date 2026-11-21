@@ -65,7 +65,6 @@ HI_RES_NO_HF_DB = -50  # RMS above 25 kHz below this = likely 44.1/48 kHz upsamp
 # Analysis frequencies for the multi-point slope profile (Hz)
 HP_FREQS = (15000, 17000, 19000, 20500, 21500)
 HI_RES_HP_FREQ = 25000
-NUM_BANDS = len(HP_FREQS) + 1  # +1 for unfiltered overall
 
 
 def analyze_steepness(filepath: Path, sample_rate: int, duration_s: float | None = None) -> dict[str, float] | None:

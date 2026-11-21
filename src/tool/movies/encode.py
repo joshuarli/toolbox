@@ -889,26 +889,6 @@ def locked_print(message: str, lock: threading.Lock | None = None) -> None:
         print(message)
 
 
-def _applescript_string(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def notify_user(title: str, message: str) -> None:
-    if sys.platform != "darwin" or not sys.stdout.isatty() or shutil.which("osascript") is None:
-        return
-    script = f'display notification "{_applescript_string(message)}" with title "{_applescript_string(title)}"'
-    try:
-        subprocess.run(
-            ["osascript", "-e", script],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-            check=False,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        pass
-
-
 def run_encode(
     cmd: list[str],
     duration: float,
@@ -1013,7 +993,6 @@ def _check_source_quality(src: Path, info: probe.ProbeInfo, assume_yes: bool) ->
     print(f"Skipping quality source: {src.name}")
     print(f"  Quality score: {score}/100 — {', '.join(reasons)}")
     print(f"  Source looks {level}. Use --yes to force a re-encode.")
-    # notify_user("Encode skipped", f"{src.name} already scores {score}/100.")
     return False
 
 
