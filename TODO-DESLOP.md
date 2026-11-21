@@ -34,24 +34,6 @@ Hosted qualification requires Actions billing recovery.
 
 ## Tickets
 
-### DSLP-6 · P2 · sd eligibility checks fail open on missing or partial diskutil metadata
-
-- **Area:** sd · safety
-- **Where:** src/tool/sd/__init__.py:54, src/tool/sd/__init__.py:80, src/tool/sd/__init__.py:97, src/tool/sd/__init__.py:265-286, src/tool/sd/__init__.py:289
-- **Problem:** The erase gate treats unknown as safe. `DiskInfo.from_plist` maps a missing or non-boolean `Internal` to False (line 54 `boolean()` defaults False), and `is_removable_or_external` accepts `not internal` alone, so a writable physical whole disk whose plist lacks `Internal` passes `validate_target` as external. A mock `DiskInfo.from_plist` with only identifier, whole-disk, writable and geometry passed `validate_candidate` (review lane run, Python 3.15). The APFS root-disk resolver skips store entries it cannot map and accepts a nonempty partial set: stores `disk0s2` plus a null identifier returned `{'disk0'}` instead of failing closed, so another backing disk of the boot container could pass the root guard. Whether real diskutil output omits these fields is unproven; the defect is that a destructive tool's safety gate defaults to permit.
-- **Recommendation:** Model tri-state metadata (`bool | None`) and require positive evidence of external or removable status; reject the target when `Internal` is absent or malformed, and reject the whole root resolution when any APFS physical store cannot be mapped to a whole disk. Accept: table tests for missing and malformed `Internal`, explicit external, built-in removable reader, and a mixed valid/invalid store list, each asserting the expected SafetyError or acceptance.
-- **Fix with:** make-invalid-states-unrepresentable
-- **Effort:** S
-
-### DSLP-7 · P2 · sd reopens the raw node for every write without revalidating the device and continues after failures
-
-- **Area:** sd · lifecycle
-- **Where:** src/tool/sd/__init__.py:564-600, src/tool/sd/__init__.py:603-620, src/tool/sd/__init__.py:631-656, tests/test_sd.py:545, tests/test_sd.py:598
-- **Problem:** Identity is checked once after unmount by comparing descriptive properties (model, size), not a unique identity. Afterwards `execute_suite` runs six fio processes against `/dev/rdiskN`, each reopening the path, and `run_test` only records a nonzero exit, so a failed read (including a vanished device) is followed by every write workload and the full-device integrity write (lines 650-653). If the medium is pulled and the disk number is reused by another external disk, later writes go to that disk. A mock run with the first workload returning 1 still invoked all six workloads on `/dev/rdisk7`. The run tests mock `prepare_target`, so no test drives confirmation, unmount, identity recheck and the fio launch together (named invariant in AGENTS.md: sd runs only on the confirmed physical removable/external disk).
-- **Recommendation:** In this pass: stop launching further workloads after a nonzero fio exit while keeping the failure in the summary, and recheck eligibility, the existing identity comparison and the unmounted state before each fio launch, failing closed. Add mock-backed orchestration tests for a swap after confirmation, a swap between workloads, a failed first workload and a failed unmount, each asserting that no later fio command starts, plus a passing safe path. Still open afterwards: binding to a stable unique identity (DiskUUID/MediaUUID or the IORegistry entry ID) needs real-device evidence of which field macOS 26 reports for SD readers.
-- **Fix with:** os-boundaries
-- **Effort:** L
-
 ### DSLP-8 · P2 · autotag trusts conversions by file name and deletes sources on a 1% overlap check
 
 - **Area:** music · autotag
@@ -59,6 +41,15 @@ Hosted qualification requires Actions billing recovery.
 - **Problem:** Three steps compose into source loss. `transcode` writes ffmpeg output straight to the final same-stem path (with `-y` under `--overwrite`), so an interrupted run leaves a partial `song.opus`. `_remux` then reuses any existing same-stem destination by name (`os.path.lexists`), never proving it came from this source; with `--delete-source` off, an unrelated same-stem file is tagged and the source is skipped. With `--delete-source` on, `_remux_verified` accepts a duration difference up to max(0.5 s, 1%) and `_same_audio` compares only the overlapping span after locating one 4 KiB shingle, so a target missing its last 1% passes and `os.remove(src)` deletes the only complete copy. Offline: `_same_audio(bytes(range(256))*400, (bytes(range(256))*400)[:-1024])` returned True. docs/music.md previously promised 'decoded audio equivalence'. tests/music/test_autotag.py:215 covers different audio, not a truncated tail; test_autotag.py:130 asserts name-based reuse.
 - **Recommendation:** Stage transcode output beside the destination and rename it into place only after ffmpeg succeeds; in autotag, reuse an existing destination only after verification, and before deleting require equal decoded sample counts (allowing only codec priming/padding bounded per codec) and full-payload equality. Accept: tests where the target is the source minus its tail within 1%, an unrelated same-stem file, and an interrupted transcode; each keeps the source and reports failure.
 - **Fix with:** durable-state
+- **Effort:** M
+
+### DSLP-7 · P3 · sd identifies the target by descriptive properties and cannot see remounted partitions
+
+- **Area:** sd · lifecycle
+- **Where:** src/tool/sd/__init__.py:599-622, src/tool/sd/__init__.py:680-702
+- **Problem:** Each fio launch now revalidates through `same_device`, which compares descriptive properties (model, size, protocol), not a unique identity, so a same-model, same-size replacement that reuses the disk number passes. The unmounted check reads the whole-disk entry, whose `MountPoint` is "" on real diskutil (checked on this host's disk0) even while partitions are mounted, so a partition remounted after `unmountDisk` is not detected. The suite does stop after a failed workload, which bounds both windows.
+- **Recommendation:** Bind the run to a stable unique identity (DiskUUID/MediaUUID or the IORegistry entry ID) once real-device evidence shows which field macOS 26 reports for SD readers, and check partition mount state via `diskutil list -plist diskN` before each launch. Test a same-property swap and a remounted partition, asserting no later fio starts.
+- **Fix with:** os-boundaries
 - **Effort:** M
 
 ### DSLP-11 · P3 · in-place encode empties the original path while the source is renamed aside
