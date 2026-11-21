@@ -34,11 +34,11 @@ class DiskInfo:
     device_node: str
     whole_disk: bool
     writable: bool
-    internal: bool
-    ejectable: bool
-    removable: bool
-    removable_media: bool
-    removable_media_or_external: bool
+    internal: bool | None
+    ejectable: bool | None
+    removable: bool | None
+    removable_media: bool | None
+    removable_media_or_external: bool | None
     bus_protocol: str
     media_name: str
     media_type: str
@@ -54,6 +54,10 @@ class DiskInfo:
         def boolean(key: str) -> bool:
             value = data.get(key, False)
             return value if isinstance(value, bool) else False
+
+        def tri_boolean(key: str) -> bool | None:
+            value = data.get(key)
+            return value if isinstance(value, bool) else None
 
         def string(key: str) -> str:
             value = data.get(key, "")
@@ -77,11 +81,11 @@ class DiskInfo:
             device_node=device_node,
             whole_disk=boolean("WholeDisk"),
             writable=writable,
-            internal=boolean("Internal"),
-            ejectable=boolean("Ejectable"),
-            removable=boolean("Removable"),
-            removable_media=boolean("RemovableMedia"),
-            removable_media_or_external=boolean("RemovableMediaOrExternalDevice"),
+            internal=tri_boolean("Internal"),
+            ejectable=tri_boolean("Ejectable"),
+            removable=tri_boolean("Removable"),
+            removable_media=tri_boolean("RemovableMedia"),
+            removable_media_or_external=tri_boolean("RemovableMediaOrExternalDevice"),
             bus_protocol=string("BusProtocol"),
             media_name=string("MediaName"),
             media_type=string("MediaType"),
@@ -97,12 +101,16 @@ class DiskInfo:
     def is_removable_or_external(self) -> bool:
         # A built-in SD reader can report Internal=True while its media
         # remains ejectable/removable. External fixed media is accepted.
+        # Absent or malformed flags carry no evidence, so only an explicit
+        # False Internal or an explicit True removable flag grants access.
+        if self.internal is None:
+            return False
         return (
             not self.internal
-            or self.ejectable
-            or self.removable
-            or self.removable_media
-            or self.removable_media_or_external
+            or self.ejectable is True
+            or self.removable is True
+            or self.removable_media is True
+            or self.removable_media_or_external is True
         )
 
 
@@ -268,12 +276,12 @@ def root_backing_disks_from_plists(
             result: set[str] = set()
             for store in stores:
                 if not isinstance(store, Mapping):
-                    continue
+                    return set()
                 identifier = store.get("DeviceIdentifier")
-                if isinstance(identifier, str):
-                    whole = whole_disk_for_identifier(identifier)
-                    if whole is not None:
-                        result.add(whole)
+                whole = whole_disk_for_identifier(identifier) if isinstance(identifier, str) else None
+                if whole is None:
+                    return set()
+                result.add(whole)
             return result
         return set()
 
@@ -542,6 +550,12 @@ def confirm_target(
         raise SdError("confirmation did not match")
 
 
+def _tri_state_label(value: bool | None) -> str:
+    if value is None:
+        return "unknown"
+    return "yes" if value else "no"
+
+
 def print_target(info: DiskInfo, *, verify_only: bool) -> None:
     print("=" * 72)
     print("sd — raw-device SD/removable-media qualification")
@@ -552,8 +566,8 @@ def print_target(info: DiskInfo, *, verify_only: bool) -> None:
     print(f"protocol:   {info.bus_protocol or '(unknown)'}")
     print(f"capacity:   {format_size(info.total_size)}")
     print(f"block size: {info.block_size} bytes")
-    print(f"internal:   {'yes' if info.internal else 'no'}")
-    print(f"ejectable:  {'yes' if info.ejectable else 'no'}")
+    print(f"internal:   {_tri_state_label(info.internal)}")
+    print(f"ejectable:  {_tri_state_label(info.ejectable)}")
     if verify_only:
         print("\nVERIFY ONLY: fio will read and validate verification data from a previous full run.")
     else:

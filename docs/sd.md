@@ -12,7 +12,7 @@ uv run tool sd --help
 uv run tool sd
 ```
 
-With no disk argument, the command offers an interactive picker. You can pass `diskN` or `/dev/diskN`; partition identifiers are rejected. Before raw access, `sd` checks that the target is a physical, writable removable or external whole disk, refuses the running system disk, asks for an exact `ERASE diskN` confirmation, and leaves the target unmounted.
+With no disk argument, the command offers an interactive picker. You can pass `diskN` or `/dev/diskN`; partition identifiers are rejected. Before raw access, `sd` checks that the target is a physical, writable removable or external whole disk, refuses the running system disk, asks for an exact `ERASE diskN` confirmation, and leaves the target unmounted. The eligibility check fails closed: a disk whose `Internal` flag is absent or malformed, or whose removable flags are never an explicit true, is refused, and if any physical store of the boot APFS container cannot be mapped to a whole disk, `sd` refuses to proceed rather than trusting a partial root answer.
 
 The default performance suite runs five QD1 workloads for 30 seconds each: 1 MiB sequential read/write, 4 KiB random read/write, and 4 KiB 70/30 random read/write. It then writes verification data across the device and checks it with CRC32C. I/O or verification errors fail qualification; performance has no pass grade.
 
