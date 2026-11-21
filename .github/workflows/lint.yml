@@ -25,9 +25,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          path: repos/toolbox
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: joshuarli/shadowdriver
+          path: d/shadowdriver
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.2 [pin:v10.3.3]
         with:
-          version: 0.13.5
+          version: 0.13.7
       - run: uv python install 3.15
       - name: lint
+        working-directory: repos/toolbox
         run: make lint

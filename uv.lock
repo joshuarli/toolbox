@@ -171,7 +171,7 @@ wheels = [
 
 [[package]]
 name = "shadowdriver"
-source = { directory = "../shadowdriver/py" }
+source = { directory = "../../d/shadowdriver/py" }
 
 [package.metadata]
 
@@ -217,7 +217,7 @@ requires-dist = [
     { name = "blessed", specifier = ">=1.20" },
     { name = "mutagen", specifier = ">=1.48.1" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'", specifier = ">=11" },
-    { name = "shadowdriver", marker = "extra == 'browser'", directory = "../shadowdriver/py" },
+    { name = "shadowdriver", marker = "extra == 'browser'", directory = "../../d/shadowdriver/py" },
     { name = "uvloop", specifier = ">=0.22.1" },
 ]
 provides-extras = ["browser"]
@@ -262,8 +262,11 @@ version = "0.23.0"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
 wheels = [
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:f1341c6abcee1c31277cfe28d34e46196f2143ec3d755e6efe7452126e1f626d" },
+    { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:e095f9e105af76593b4c183bb0bcbdae64bd913a59ec595732dc108b48730ab5" },
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f673d835bdb1a60229cc3609a113fd2c9ce3f4a3c75ad4eaed111180c00199d2" },
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c3f23f403a273900d57de6ee5ca0614c650f7f58563065dad1a4744498960e53" },
+    { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:cbe8d03d4efcccdb7fcedecbaa1e1fa02913eaf3a74cb933634a6bc6d2ea9e2a" },
+    { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:4f1798f56c6f4ba5ac11fa2869e5717926e4470d97a1dd42b4f59219d43b5027" },
 ]
 
 [[package]]
