@@ -1,4 +1,5 @@
 import argparse
+import sqlite3
 from pathlib import Path
 
 import uvloop
@@ -42,7 +43,7 @@ def _cc(pct: int) -> str:
     return BR
 
 
-def _fmt_conf(query_title: str, query_year: int | None, row) -> str:
+def _fmt_conf(query_title: str, query_year: int | None, row: sqlite3.Row) -> str:
     bd = confidence_breakdown(query_title, query_year, row)
     pct = match_confidence(query_title, query_year, row)
     cc = _cc(pct)

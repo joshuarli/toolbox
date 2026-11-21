@@ -21,6 +21,7 @@ from dataclasses import fields
 from typing import Any
 
 from mutagen import File as MutagenFile
+from mutagen._vorbis import VCommentDict
 from mutagen.flac import FLAC
 from mutagen.id3 import (
     ID3,
@@ -34,7 +35,7 @@ from mutagen.id3 import (
     ID3NoHeaderError,
 )
 from mutagen.mp3 import MP3
-from mutagen.mp4 import MP4, AtomDataType, MP4FreeForm
+from mutagen.mp4 import MP4, AtomDataType, MP4FreeForm, MP4Tags
 from mutagen.oggflac import OggFLAC
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
@@ -192,7 +193,7 @@ def read_tags(filepath: str) -> Metadata:
     return Metadata.from_values(values)
 
 
-def _read_vorbis(tags) -> dict[str, list[str]]:
+def _read_vorbis(tags: VCommentDict) -> dict[str, list[str]]:
     values: dict[str, list[str]] = {}
     for name in _FIELDS:
         vals = tags.get(_VORBIS_KEYS.get(name, name.upper())) or (
@@ -234,7 +235,7 @@ def _read_id3(id3: ID3) -> dict[str, list[str]]:
     return values
 
 
-def _read_mp4(tags) -> dict[str, list[str]]:
+def _read_mp4(tags: MP4Tags) -> dict[str, list[str]]:
     values: dict[str, list[str]] = {}
     for name in _FIELDS:
         if name in _MP4_PAIRS:
@@ -370,7 +371,7 @@ def _clear_id3(id3: ID3, clear: Iterable[str]) -> None:
             id3.delall(f"TXXX:{_custom_name(name)}")
 
 
-def _clear_mp4(tags, clear: Iterable[str]) -> None:
+def _clear_mp4(tags: MP4Tags, clear: Iterable[str]) -> None:
     for name in clear:
         if name in _MP4_PAIRS:
             tags.pop(_MP4_PAIRS[name][0], None)
@@ -415,7 +416,7 @@ def _people(id3: ID3, frame_id: str) -> list[list[str]]:
     return [list(p) for p in frame.people] if frame else []
 
 
-def _write_mp4(tags, new: dict[str, list[str]]) -> None:
+def _write_mp4(tags: MP4Tags, new: dict[str, list[str]]) -> None:
     current = _read_mp4(tags)
     for name, vals in new.items():
         if name in _MP4_PAIRS:
