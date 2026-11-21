@@ -24,7 +24,7 @@ requires = ["uv_build"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-shadowdriver = { path = "../shadowdriver/py" }
+shadowdriver = { path = "../../d/shadowdriver/py" }
 
 [dependency-groups]
 dev = [

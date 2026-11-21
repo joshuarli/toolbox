@@ -2,7 +2,7 @@
 
 The SQLite database defaults to `var/letterboxd/letterboxd.db` under the package's project root. `MOVIES_DATA_DIR` changes its parent directory. [paths.py](../src/tool/movies/paths.py) owns these paths.
 
-Scraping and login use the optional `shadowdriver` integration from the adjacent checkout (`uv sync --extra browser`). The managed browser profile is separate from your normal profile. Public film data is available logged out; rating statistics may be absent.
+Scraping and login use the optional `shadowdriver` integration from the `~/d/shadowdriver` checkout (`uv sync --extra browser`). The managed browser profile is separate from your normal profile. Public film data is available logged out; rating statistics may be absent.
 
 ## Commands
 
