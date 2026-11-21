@@ -13,6 +13,7 @@ for known audio extensions.
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -106,6 +107,42 @@ def transcode_destination(filepath: str) -> str:
     return plan_transcode(filepath).destination
 
 
+def _staging_path(dst: str) -> str:
+    """A destination-local hidden sibling with *dst*'s extension, so ffmpeg can infer the muxer."""
+    directory, name = os.path.split(os.path.abspath(dst))
+    stem, ext = os.path.splitext(name)
+    return os.path.join(directory, f".{stem}.{secrets.token_hex(8)}{ext}")
+
+
+def _discard(path: str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def _publish(staged: str, dst: str, *, overwrite: bool) -> bool:
+    """Move *staged* to *dst*, refusing to replace an existing entry unless *overwrite*."""
+    try:
+        if overwrite:
+            os.replace(staged, dst)
+            return True
+        try:
+            os.link(staged, dst)
+        except FileExistsError:
+            return False
+        except OSError:
+            # exFAT and some network volumes have no hard links; check-then-rename
+            # can replace an entry created in the gap.
+            if os.path.lexists(dst):
+                return False
+            os.rename(staged, dst)
+        return True
+    except OSError as exc:
+        print(f"error: could not publish {dst}: {exc}", file=sys.stderr)
+        return False
+
+
 def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str | None:
     """Move the audio stream into a taggable container without re-encoding."""
     if dst is None:
@@ -116,6 +153,14 @@ def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str 
     if not overwrite and os.path.lexists(dst):
         return None
 
+    staged = _staging_path(dst)
+    try:
+        return _run_staged_remux(filepath, staged, dst, overwrite=overwrite)
+    finally:
+        _discard(staged)
+
+
+def _run_staged_remux(filepath: str, staged: str, dst: str, *, overwrite: bool) -> str | None:
     try:
         subprocess.run(
             [
@@ -130,7 +175,7 @@ def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str 
                 "copy",
                 "-map_metadata",
                 "0",
-                dst,
+                staged,
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -142,8 +187,7 @@ def _remux(filepath: str, ext: str, dst: str | None, *, overwrite: bool) -> str 
         if detail:
             print(detail[-1], file=sys.stderr)
         return None
-
-    return dst
+    return dst if _publish(staged, dst, overwrite=overwrite) else None
 
 
 def transcode(
@@ -176,7 +220,8 @@ def transcode_to_aac(filepath: str, dst: str | None = None, *, overwrite: bool =
     Preserves channel layout and copies metadata from the source.
     If *dst* is given, writes there; otherwise derives the path from
     *filepath* by replacing the extension with .m4a. Existing output is refused
-    unless *overwrite* is true.
+    unless *overwrite* is true. The output is staged beside the destination and
+    published only after ffmpeg succeeds, so a failure leaves no partial file.
     Returns the path to the new file, or None on failure.
     """
     if dst is None:
@@ -187,6 +232,14 @@ def transcode_to_aac(filepath: str, dst: str | None = None, *, overwrite: bool =
     if not overwrite and os.path.lexists(dst):
         return None
 
+    staged = _staging_path(dst)
+    try:
+        return _run_staged_aac(filepath, staged, dst, overwrite=overwrite)
+    finally:
+        _discard(staged)
+
+
+def _run_staged_aac(filepath: str, staged: str, dst: str, *, overwrite: bool) -> str | None:
     try:
         subprocess.run(
             [
@@ -203,15 +256,14 @@ def transcode_to_aac(filepath: str, dst: str | None = None, *, overwrite: bool =
                 "-vn",
                 "-map_metadata",
                 "0",
-                dst,
+                staged,
             ],
             stdout=subprocess.DEVNULL,
             check=True,
         )
     except subprocess.CalledProcessError:
         return None
-
-    return dst
+    return dst if _publish(staged, dst, overwrite=overwrite) else None
 
 
 def configure_parser(p: argparse.ArgumentParser) -> None:

@@ -34,15 +34,6 @@ Hosted qualification requires Actions billing recovery.
 
 ## Tickets
 
-### DSLP-8 · P2 · autotag trusts conversions by file name and deletes sources on a 1% overlap check
-
-- **Area:** music · autotag
-- **Where:** src/tool/music/autotag.py:65-69, src/tool/music/autotag.py:127-160, src/tool/music/autotag.py:173-185, src/tool/music/transcode.py:119-140, src/tool/music/transcode.py:190-211
-- **Problem:** Three steps compose into source loss. `transcode` writes ffmpeg output straight to the final same-stem path (with `-y` under `--overwrite`), so an interrupted run leaves a partial `song.opus`. `_remux` then reuses any existing same-stem destination by name (`os.path.lexists`), never proving it came from this source; with `--delete-source` off, an unrelated same-stem file is tagged and the source is skipped. With `--delete-source` on, `_remux_verified` accepts a duration difference up to max(0.5 s, 1%) and `_same_audio` compares only the overlapping span after locating one 4 KiB shingle, so a target missing its last 1% passes and `os.remove(src)` deletes the only complete copy. Offline: `_same_audio(bytes(range(256))*400, (bytes(range(256))*400)[:-1024])` returned True. docs/music.md previously promised 'decoded audio equivalence'. tests/music/test_autotag.py:215 covers different audio, not a truncated tail; test_autotag.py:130 asserts name-based reuse.
-- **Recommendation:** Stage transcode output beside the destination and rename it into place only after ffmpeg succeeds; in autotag, reuse an existing destination only after verification, and before deleting require equal decoded sample counts (allowing only codec priming/padding bounded per codec) and full-payload equality. Accept: tests where the target is the source minus its tail within 1%, an unrelated same-stem file, and an interrupted transcode; each keeps the source and reports failure.
-- **Fix with:** durable-state
-- **Effort:** M
-
 ### DSLP-7 · P3 · sd identifies the target by descriptive properties and cannot see remounted partitions
 
 - **Area:** sd · lifecycle

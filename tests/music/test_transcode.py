@@ -1,5 +1,7 @@
 import json
+import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,6 +9,7 @@ import pytest
 from tool.music.transcode import (
     _BITRATE,
     AAC_EXT,
+    TranscodePlan,
     main,
     probe_audio,
     probe_codec,
@@ -15,6 +18,16 @@ from tool.music.transcode import (
     transcode_destination,
     transcode_to_aac,
 )
+
+
+def _interrupt_after_writing(cmd, **_kwargs):
+    Path(cmd[-1]).write_bytes(b"partial")
+    raise subprocess.CalledProcessError(1, cmd)
+
+
+def _write_staged_output(cmd, **_kwargs):
+    Path(cmd[-1]).write_bytes(b"staged output")
+    return MagicMock()
 
 
 class TestProbeAudio:
@@ -67,34 +80,41 @@ class TestProbeCodec:
 
 
 class TestTranscodeToAac:
-    def test_transcodes_with_derived_dst(self):
-        with patch("tool.music.transcode.probe_audio") as mock_probe:
-            mock_probe.return_value = {"codec_name": "flac", "channels": 2}
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock()
-                result = transcode_to_aac("music/song.flac")
-                assert result == f"music/song{AAC_EXT}"
-                cmd = mock_run.call_args[0][0]
-                assert "-n" in cmd
-                assert "-y" not in cmd
-                assert "-b:a" in cmd
-                assert _BITRATE in cmd
-                assert "-map_metadata" in cmd
-                assert "-c:a" in cmd
+    def test_transcodes_with_derived_dst(self, tmp_path):
+        src = tmp_path / "song.flac"
+        with patch("subprocess.run", side_effect=_write_staged_output) as mock_run:
+            result = transcode_to_aac(str(src))
+        assert result == str(tmp_path / f"song{AAC_EXT}")
+        assert Path(result).read_bytes() == b"staged output"
+        cmd = mock_run.call_args[0][0]
+        assert "-n" in cmd
+        assert "-y" not in cmd
+        assert "-b:a" in cmd
+        assert _BITRATE in cmd
+        assert "-map_metadata" in cmd
+        assert "-c:a" in cmd
+        assert cmd[-1] != result
+        assert Path(cmd[-1]).parent == tmp_path
+        assert Path(cmd[-1]).suffix == AAC_EXT
 
-    def test_transcodes_with_explicit_dst(self):
-        with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock()
-            result = transcode_to_aac("input.webm", dst="output.m4a")
-            assert result == "output.m4a"
-            cmd = mock_run.call_args[0][0]
-            assert cmd[-1] == "output.m4a"
+    def test_transcodes_with_explicit_dst(self, tmp_path):
+        src = tmp_path / "input.webm"
+        dst = tmp_path / "output.m4a"
+        with patch("subprocess.run", side_effect=_write_staged_output) as mock_run:
+            result = transcode_to_aac(str(src), dst=str(dst))
+        assert result == str(dst)
+        assert dst.read_bytes() == b"staged output"
+        cmd = mock_run.call_args[0][0]
+        assert cmd[-1] != str(dst)
+        assert Path(cmd[-1]).parent == tmp_path
+        assert Path(cmd[-1]).suffix == ".m4a"
 
-    def test_overwrite_is_explicit(self):
-        with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock()
-            result = transcode_to_aac("input.flac", dst="output.m4a", overwrite=True)
-        assert result == "output.m4a"
+    def test_overwrite_is_explicit(self, tmp_path):
+        dst = tmp_path / "output.m4a"
+        with patch("subprocess.run", side_effect=_write_staged_output) as mock_run:
+            result = transcode_to_aac(str(tmp_path / "input.flac"), dst=str(dst), overwrite=True)
+        assert result == str(dst)
+        assert dst.read_bytes() == b"staged output"
         cmd = mock_run.call_args.args[0]
         assert "-y" in cmd
         assert "-n" not in cmd
@@ -120,6 +140,55 @@ class TestTranscodeToAac:
         with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "ffmpeg")):
             result = transcode_to_aac("input.flac")
             assert result is None
+
+
+class TestInterruptedTranscode:
+    def test_output_created_during_conversion_is_not_clobbered(self, flac_file, tmp_path):
+        dst = tmp_path / "out.m4a"
+
+        def compete(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"staged output")
+            dst.write_bytes(b"competitor")
+            return MagicMock()
+
+        with patch("subprocess.run", side_effect=compete):
+            assert transcode_to_aac(flac_file, dst=str(dst)) is None
+
+        assert dst.read_bytes() == b"competitor"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.m4a", "test.flac"]
+
+    def test_failed_encode_leaves_no_output(self, flac_file, tmp_path):
+        dst = tmp_path / "out.m4a"
+
+        with patch("subprocess.run", side_effect=_interrupt_after_writing):
+            assert transcode_to_aac(flac_file, dst=str(dst)) is None
+
+        assert not dst.exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["test.flac"]
+
+    def test_failed_overwrite_preserves_existing_output(self, flac_file, tmp_path):
+        dst = tmp_path / "out.m4a"
+        dst.write_bytes(b"original")
+
+        with patch("subprocess.run", side_effect=_interrupt_after_writing):
+            assert transcode_to_aac(flac_file, dst=str(dst), overwrite=True) is None
+
+        assert dst.read_bytes() == b"original"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.m4a", "test.flac"]
+
+    def test_failed_remux_leaves_no_output(self, tmp_path):
+        src = tmp_path / "song.webm"
+        src.touch()
+        dst = tmp_path / "song.opus"
+
+        with (
+            patch("tool.music.transcode.plan_transcode", return_value=TranscodePlan(str(dst), copy=True)),
+            patch("subprocess.run", side_effect=_interrupt_after_writing),
+        ):
+            assert transcode(str(src)) is None
+
+        assert not dst.exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["song.webm"]
 
 
 class TestRemuxExtension:
@@ -207,19 +276,22 @@ class TestTranscodeDispatch:
             assert transcode("song.flac", encode=True) == "song.m4a"
         encode.assert_called_once_with("song.flac", dst=None, overwrite=False)
 
-    def test_remux_copies_audio_and_metadata(self):
+    def test_remux_copies_audio_and_metadata(self, tmp_path):
+        src = tmp_path / "song.webm"
         with (
             patch("tool.music.transcode.remux_extension", return_value=".opus"),
-            patch("subprocess.run") as mock_run,
+            patch("subprocess.run", side_effect=_write_staged_output) as mock_run,
         ):
-            mock_run.return_value = MagicMock()
-            assert transcode("song.webm") == "song.opus"
+            assert transcode(str(src)) == str(tmp_path / "song.opus")
+        assert (tmp_path / "song.opus").read_bytes() == b"staged output"
         cmd = mock_run.call_args.args[0]
         assert "-c:a" in cmd
         assert "copy" in cmd
         assert "-vn" in cmd
         assert "-map_metadata" in cmd
-        assert cmd[-1] == "song.opus"
+        assert cmd[-1] != str(tmp_path / "song.opus")
+        assert Path(cmd[-1]).parent == tmp_path
+        assert Path(cmd[-1]).suffix == ".opus"
 
 
 class TestMain:
@@ -328,3 +400,25 @@ class TestMain:
         ):
             main()
         mock_xcode.assert_called_once_with("song.flac", dst=None, overwrite=True, encode=False)
+
+
+class TestStagedPublication:
+    def test_publishes_without_hard_links(self, tmp_path):
+        dst = tmp_path / "output.m4a"
+        with (
+            patch("subprocess.run", side_effect=_write_staged_output),
+            patch("tool.music.transcode.os.link", side_effect=PermissionError("no hard links")),
+        ):
+            result = transcode_to_aac(str(tmp_path / "input.flac"), dst=str(dst))
+        assert result == str(dst)
+        assert dst.read_bytes() == b"staged output"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["output.m4a"]
+
+    def test_interrupted_conversion_leaves_no_staged_file(self, tmp_path):
+        def interrupt(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"partial")
+            raise KeyboardInterrupt
+
+        with patch("subprocess.run", side_effect=interrupt), pytest.raises(KeyboardInterrupt):
+            transcode_to_aac(str(tmp_path / "input.flac"), dst=str(tmp_path / "output.m4a"))
+        assert list(tmp_path.iterdir()) == []
