@@ -236,7 +236,6 @@ def run(args: argparse.Namespace) -> None:
         print("error: -o/--output can only be used with a single input file", file=sys.stderr)
         sys.exit(1)
 
-    success = 0
     failed = 0
     for fp, _ in files:
         src = str(fp)
@@ -268,7 +267,6 @@ def run(args: argparse.Namespace) -> None:
             else:
                 print(f"Source: {codec}, {ch_label}")
                 print(f"Wrote: {result} ({action})")
-            success += 1
 
     if failed:
         sys.exit(1)

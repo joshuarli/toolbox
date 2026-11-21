@@ -1,5 +1,5 @@
 Prefix: DSLP
-Next: 21
+Next: 23
 
 Deslop campaign backlog ([plan](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop.md), tier Calibration). One agent works this file with the `deslop` skill: take the lowest-numbered open ticket whose area does not start with `Needs owner ·`. After DSLP-5, work the open P1 and P2 findings, then fill in `## Report` below.
 
@@ -28,16 +28,9 @@ Hosted qualification requires Actions billing recovery.
 
 **Tests (DSLP-4).** Test-pyramid audit: there are three tiers (Edit, Change, and a manual Scenario tier for real fio, media and disks), recorded in AGENTS.md `## Verification`. The false passes were host-tool skips: the minimal ffmpeg-build FFmpeg ran 709 tests with 41 skipped, while Homebrew FFmpeg runs 746 with 4 skipped (ffmpeg-build FFB-6). Linux CI never installed ffmpeg, which #16 fixed, and fio is absent in CI. The four `none` boundaries (`rename` dry-run and `--apply`, `mkvtomp4` CLI dry-run, `merge-srt`, `generate-library generate`) now have caller-level tests in `tests/movies/test_command_boundaries.py`. Each was proven by an injected fault (rename forced to apply, mkvtomp4 forced to apply, merge-srt skipping the trash, the library entry omitted). Coverage went from 70% to 73% combined, serial (`make coverage`, about 6 min). Mutation used mutmut 3.8.1 over `publish.py` and `sd/__init__.py`, 1,121 mutants, about 19 runner-minutes for the baseline: over the 10-minute trial budget, so no wider sweep ran. Required scope (publication helpers and `sd.validate_target`) went from 63 killed and 30 survived to all killed except two equivalent mutants (`None` for `False` in `os.stat(follow_symlinks=)` and `os.fdopen(closefd=)`). The remaining `sd` survivors are owned by DSLP-6 and DSLP-7 or are display code. Warm `make test`: 95–106s against a 95–103s baseline at the same load, and the new tests cost about 1.2s. No `make mutants-diff` or CI mutation lane was added: hosted Actions cannot start, so no recipe can be qualified there. A bridge worker (codex gpt-6.1-terra) did this in one attempt, about 9.8M input tokens.
 
+**Dead code (DSLP-5).** Tools: vulture 2.16 at 60% and deptry 0.25.1, both from the stuff mirror, plus `rg` liveness checks over src, tests, docs and pyproject. Cut 870 source and 330 test lines with no consumer: the never-wired Spotify playlist client and track resolver (577 source lines and their 38 tests; added in the 2026-09-18 wip commit and never imported by any command), `Session.post`/`post_json` (their only consumer was that client), `legacy_assets/*.js`, `encode.notify_user` and its commented-out call, `probe.mp4_sub_args`, the mutagen type-tier tuples in `music/constants.py`, `verdict.NUM_BANDS`, an unread transcode counter, and the unread `PreflightInfo.fio_version_tuple`. Dependencies removed: runtime `pyobjc-framework-cocoa` (plus `pyobjc-core`, per deptry) and dev `maturin` and `pytest-asyncio`, with the `asyncio_mode` and uvloop `filterwarnings` settings that served only pytest-asyncio; the suite shows no new warnings without them. vulture is clean with a five-group allowlist in `[tool.vulture]`, deptry is clean. Walk-backs filed for the owner: `generate-library` (DSLP-22). DSLP-16's module `main()` parsers stay a P3 finding, since `python -m tool.movies.encode` is a usable entry point. Also filed: the committed TMDb key (DSLP-21).
+
 ## Tickets
-
-### DSLP-5 · P2 · Dead code: tools and debloat
-
-- **Area:** deslop · dead code
-- **Where:** whole repository
-- **Problem:** No dead-code scan has run. Leads from the Diagnose review (rg over src, tests, docs and pyproject at 6a65eac): `pyobjc-framework-cocoa` is a runtime macOS dependency with no import (only 'AVFoundation' appears, in encode.py comments); dev dependencies `maturin` (shadowdriver builds it in its own isolated build env) and `pytest-asyncio` (no async test; `asyncio_mode = "auto"` and the uvloop/pytest-asyncio `filterwarnings` rationale in pyproject.toml exist only for it) have no consumer; `src/tool/movies/legacy_assets/{index,person}.js` (179 lines) are referenced nowhere; the per-module `main()`/`__main__` parsers in movies (DSLP-16) have no caller.
-- **Recommendation:** Run the deslop Dead code step. Accept: tools clean or allowlisted with reasons; walk-backs filed as Needs owner tickets.
-- **Fix with:** deslop
-- **Effort:** M
 
 ### DSLP-6 · P2 · sd eligibility checks fail open on missing or partial diskutil metadata
 
@@ -154,6 +147,24 @@ Hosted qualification requires Actions billing recovery.
 - **Problem:** The key is sent as the `client` query parameter, `HttpStatusError` embeds the full URL, and the AcoustID handler prints it. A mocked 503 printed `HTTP 503 from https://api.acoustid.org/v2/lookup?client=FAKE_SECRET&...` to stderr, so any captured log or pasted error carries the key.
 - **Recommendation:** Redact credential query parameters (at least `client`) when formatting `HttpStatusError`, or send the key in the POST body. Accept: a lookup test with a fake key and a 503 asserting the key is absent from the exception text and stderr.
 - **Fix with:** security
+- **Effort:** S
+
+### DSLP-21 · P3 · a TMDb API key is committed in source
+
+- **Area:** movies · secrets
+- **Where:** src/tool/movies/generate_movie_library.py:15
+- **Problem:** `TMDB = "ae24...b455"` is a literal v3 API key in a tracked file, sent in query strings to api.themoviedb.org by `get_movie_metadata`. Anyone with repository read access (or any future fork or publication) gets the key, and it cannot be rotated without a commit. Other credentials in this repo (`ACOUSTID_API_KEY`) come from the environment or `vault`.
+- **Recommendation:** Read the key from `TMDB_API_KEY` with the same `vault get` fallback as AcoustID (src/tool/music/api/acoustid.py:62-84), rotate the committed key at TMDb, and document the variable in README. Accept: `rg -n 'TMDB = "' src` is empty and `generate-library fetch` without the variable prints the setup hint and exits nonzero.
+- **Fix with:** security
+- **Effort:** S
+
+### DSLP-22 · P3 · generate-library keeps a second movie-metadata pipeline beside the Letterboxd library
+
+- **Area:** Needs owner · movies
+- **Where:** src/tool/movies/generate_movie_library.py (507 lines), src/tool/movies/cli.py:303-310, docs/movies.md:16
+- **Problem:** Walk-back candidate from the dead-code pass. `generate-library generate DIR` probes local files, fetches posters and metadata from TMDb into `movie-library-data/`, and writes a static `library.html` into the current directory; `generate-library fetch` does one title. The Letterboxd database plus `serve` and `fetch-images` already provide the browsable library, so this is a parallel metadata system with its own cache, its own HTML, a committed TMDb key (filed separately), and 10% test coverage before DSLP-4. It is live and documented, so removing it drops a user-visible command.
+- **Recommendation:** Owner decides: delete `generate-library` and `generate_movie_library.py` (and the `library.html` .gitignore line) if `serve` covers the use, or keep it and fix the key ticket. Accept for deletion: `rg -n 'generate.library|generate_movie_library' src tests docs` is empty and `make test` passes.
+- **Fix with:** delete
 - **Effort:** S
 
 ### DSLP-19 · P4 · browser setup failures leak tabs and the browser
