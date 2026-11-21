@@ -61,15 +61,6 @@ Hosted qualification requires Actions billing recovery.
 - **Fix with:** durable-state
 - **Effort:** M
 
-### DSLP-9 · P2 · serve renders scraped fields as HTML
-
-- **Area:** movies · serve
-- **Where:** src/tool/movies/serve.py:231-243, src/tool/movies/serve.py:306-324
-- **Problem:** `cardHtml` interpolates `m.title`, `m.directors`, image URLs and ids into a template string assigned to `innerHTML` (index and person pages), with no escaping; titles and credits are scraped from Letterboxd and stored verbatim (scraper.py:1159). A title containing markup such as `<img src=x onerror=...>` runs script in every viewer's browser, and `--host` defaults to `""` (all interfaces), so the page and its JSON APIs are reachable from the LAN by default. Read-only evidence: the generated index contains both the raw `${m.title}` interpolation and the `innerHTML` sink; no browser payload was executed.
-- **Recommendation:** Build cards with DOM APIs and `textContent`, and set `href`/`data-src` through validated attributes. Accept: a serve test with a hostile title asserting that the served pages never interpolate untrusted fields into innerHTML (or a headless check that the title renders as text). The default bind address is split out as an owner decision (DSLP-25).
-- **Fix with:** security
-- **Effort:** M
-
 ### DSLP-10 · P2 · discovery marks a timed-out person page expanded and drops its films
 
 - **Area:** movies · scrape
