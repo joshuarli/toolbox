@@ -133,6 +133,62 @@ class SafetyTests(unittest.TestCase):
             sd.validate_candidate(self.make_info(), {"disk7"}, {"disk7"})
 
 
+class EligibilityEvidenceTests(unittest.TestCase):
+    def make_info(self, **overrides: object) -> sd.DiskInfo:
+        return sd.DiskInfo.from_plist(_plist_dict("disk7", **overrides))
+
+    def test_missing_internal_is_refused(self) -> None:
+        values = _plist_dict("disk7")
+        del values["Internal"]
+        for flag in ("Ejectable", "Removable", "RemovableMedia", "RemovableMediaOrExternalDevice"):
+            values[flag] = False
+        with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+            sd.validate_target(sd.DiskInfo.from_plist(values), {"disk7"})
+
+    def test_malformed_internal_is_refused(self) -> None:
+        for malformed in ("yes", 1, None, [], {}):
+            info = self.make_info(
+                Internal=malformed,
+                Ejectable=False,
+                Removable=False,
+                RemovableMedia=False,
+                RemovableMediaOrExternalDevice=False,
+            )
+            with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+                sd.validate_target(info, {"disk7"})
+
+    def test_explicit_external_media_is_accepted(self) -> None:
+        info = self.make_info(
+            Internal=False,
+            Ejectable=False,
+            Removable=False,
+            RemovableMedia=False,
+            RemovableMediaOrExternalDevice=False,
+        )
+        sd.validate_target(info, {"disk7"})
+
+    def test_builtin_removable_reader_is_accepted(self) -> None:
+        info = self.make_info(
+            Internal=True,
+            Ejectable=False,
+            Removable=True,
+            RemovableMedia=False,
+            RemovableMediaOrExternalDevice=False,
+        )
+        sd.validate_target(info, {"disk7"})
+
+    def test_malformed_removable_evidence_does_not_grant_access(self) -> None:
+        info = self.make_info(
+            Internal=True,
+            Ejectable="yes",
+            Removable=None,
+            RemovableMedia=1,
+            RemovableMediaOrExternalDevice={},
+        )
+        with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+            sd.validate_target(info, {"disk7"})
+
+
 class RootBackingDiskTests(unittest.TestCase):
     def test_resolves_apfs_root_to_physical_whole_disk(self) -> None:
         root = {
@@ -176,6 +232,45 @@ class RootBackingDiskTests(unittest.TestCase):
             ]
         }
         self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def _apfs_with_stores(self, stores: list[object]) -> tuple[dict[str, object], dict[str, object]]:
+        root: dict[str, object] = {
+            "DeviceIdentifier": "disk9s1",
+            "APFSContainerReference": "disk9",
+        }
+        apfs: dict[str, object] = {
+            "Containers": [
+                {
+                    "ContainerReference": "disk9",
+                    "PhysicalStores": stores,
+                    "Volumes": [{"DeviceIdentifier": "disk9s1"}],
+                }
+            ]
+        }
+        return root, apfs
+
+    def test_apfs_partial_store_mapping_fails_closed(self) -> None:
+        root, apfs = self._apfs_with_stores(
+            [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": None}]
+        )
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_malformed_store_identifier_fails_closed(self) -> None:
+        for malformed in ("", "not-a-disk", "disk0p2", 42, {"DeviceIdentifier": "disk0"}):
+            root, apfs = self._apfs_with_stores(
+                [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": malformed}]
+            )
+            self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_non_mapping_store_entry_fails_closed(self) -> None:
+        root, apfs = self._apfs_with_stores([{"DeviceIdentifier": "disk0s2"}, "disk5s2"])
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_all_mappable_stores_resolve(self) -> None:
+        root, apfs = self._apfs_with_stores(
+            [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": "disk5s2"}]
+        )
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), {"disk0", "disk5"})
 
 
 class ConfirmationTests(unittest.TestCase):
