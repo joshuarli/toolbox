@@ -25,7 +25,6 @@ class PreflightInfo:
     macos_major: int
     fio_path: str
     fio_version: str
-    fio_version_tuple: tuple[int, ...]
 
 
 def parse_macos_major(version: str) -> int:
@@ -105,11 +104,10 @@ def check_fio() -> tuple[str, str, tuple[int, ...]]:
 def run_preflight() -> PreflightInfo:
     """Run every CLI-global gate and return the resolved environment."""
     macos_version, macos_major = check_platform()
-    fio_path, fio_version, fio_tuple = check_fio()
+    fio_path, fio_version, _fio_tuple = check_fio()
     return PreflightInfo(
         macos_version=macos_version,
         macos_major=macos_major,
         fio_path=fio_path,
         fio_version=fio_version,
-        fio_version_tuple=fio_tuple,
     )

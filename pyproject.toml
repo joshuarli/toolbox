@@ -100,3 +100,21 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 [[tool.uv.index]]
 url = "https://pypi.17166969.xyz/current/simple/"
 default = true
+
+# vulture 2.16 (stuff mirror): `uvx --from vulture==2.16 vulture` reads this.
+[tool.vulture]
+paths = ["src"]
+min_confidence = 60
+ignore_names = [
+    # 1. Attributes read by the standard library: argparse parser descriptions, sqlite3 row factories.
+    "description", "row_factory",
+    # 2. BaseHTTPRequestHandler hooks, called by http.server.
+    "do_GET", "log_message",
+    # 3. Metadata (Picard) fields, enumerated with dataclasses.fields() in tags.py.
+    "albumartistsort", "originaldate", "genre", "catalognumber", "barcode", "isrc", "musicbrainz_workid",
+    "acoustid_fingerprint", "composer", "lyricist", "writer", "arranger", "producer", "conductor", "remixer", "performer",
+    # 4. ProbeStream color fields, read through its mapping accessors and in tests.
+    "color_primaries", "color_space",
+    # 5. Parameter names in browser_types.py Protocol stubs, which define call signatures only.
+    "expression", "milliseconds", "persistent", "stealth",
+]
