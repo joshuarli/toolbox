@@ -39,6 +39,7 @@ class DiskInfo:
     removable: bool | None
     removable_media: bool | None
     removable_media_or_external: bool | None
+    mounted: bool | None
     bus_protocol: str
     media_name: str
     media_type: str
@@ -69,6 +70,15 @@ class DiskInfo:
                 return 0
             return value if isinstance(value, int) else 0
 
+        def mounted_state() -> bool | None:
+            mounted = data.get("Mounted")
+            if isinstance(mounted, bool):
+                return mounted
+            mount_point = data.get("MountPoint")
+            if isinstance(mount_point, str):
+                return bool(mount_point)
+            return None
+
         device_node = data.get("DeviceNode")
         if not isinstance(device_node, str) or not device_node:
             device_node = f"/dev/{identifier}"
@@ -86,6 +96,7 @@ class DiskInfo:
             removable=tri_boolean("Removable"),
             removable_media=tri_boolean("RemovableMedia"),
             removable_media_or_external=tri_boolean("RemovableMediaOrExternalDevice"),
+            mounted=mounted_state(),
             bus_protocol=string("BusProtocol"),
             media_name=string("MediaName"),
             media_type=string("MediaType"),
@@ -597,6 +608,18 @@ def same_device(before: DiskInfo) -> DiskInfo:
     return after
 
 
+def _require_unmounted(info: DiskInfo) -> None:
+    if info.mounted is not False:
+        raise SafetyError(f"{info.identifier} is not proven unmounted; refusing raw access")
+
+
+def revalidate_target(expected: DiskInfo) -> DiskInfo:
+    """Prove the same eligible, unmounted disk before another raw fio launch."""
+    current = same_device(expected)
+    _require_unmounted(current)
+    return current
+
+
 def prepare_target(identifier: str, *, verify_only: bool) -> DiskInfo:
     try:
         normalized = normalize_disk(identifier)
@@ -608,6 +631,7 @@ def prepare_target(identifier: str, *, verify_only: bool) -> DiskInfo:
     confirm_target(normalized, verify_only=verify_only)
     macos.unmount_disk(before.device_node)
     after = same_device(before)
+    _require_unmounted(after)
     raw_path = Path(after.raw_node)
     if not raw_path.exists() or not raw_path.is_char_device():
         raise SafetyError(f"raw character device is unavailable: {after.raw_node}")
@@ -656,15 +680,25 @@ def execute_suite(
         caffeinate = macos.start_caffeinate()
 
     results: list[TestResult] = []
+
+    def launch(test: FioTest) -> bool:
+        current = revalidate_target(info)
+        result = run_test(test, fio, current.raw_node, use_sudo=use_sudo)
+        results.append(result)
+        return result.passed
+
     try:
         if verify_only:
-            results.append(run_test(FioTest.verify_only(), fio, info.raw_node, use_sudo=use_sudo))
+            launch(FioTest.verify_only())
             return results
         print(f"\nPerformance workloads: QD1, {seconds}s each. The integrity pass has no time limit.")
-        results.extend(run_test(test, fio, info.raw_node, use_sudo=use_sudo) for test in benchmark_tests(seconds))
+        for test in benchmark_tests(seconds):
+            if not launch(test):
+                print(f"\nStopping after {test.name} failed; no further writes will start.")
+                return results
         print("\nFinal qualification: full-device write → flush → read → CRC32C verification.")
         print("Verification continues after mismatches so damage can surface.")
-        results.append(run_test(FioTest.integrity(), fio, info.raw_node, use_sudo=use_sudo))
+        launch(FioTest.integrity())
         return results
     finally:
         if caffeinate is not None:

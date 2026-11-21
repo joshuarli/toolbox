@@ -640,9 +640,12 @@ class ExecuteSuiteTests(unittest.TestCase):
     def _passed(self, test, fio: str, raw: str, **kwargs) -> sd.TestResult:
         return sd.TestResult(test.name, 0, 0.1)
 
+    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
     @patch("tool.sd.macos")
     @patch("tool.sd.run_test")
-    def test_skips_caffeinate_off_darwin(self, mock_run_test: MagicMock, mock_macos: MagicMock) -> None:
+    def test_skips_caffeinate_off_darwin(
+        self, mock_run_test: MagicMock, mock_macos: MagicMock, _revalidate: MagicMock
+    ) -> None:
         mock_macos.is_macos.return_value = False
         mock_run_test.side_effect = self._passed
         info = SafetyTests().make_info()
@@ -652,9 +655,12 @@ class ExecuteSuiteTests(unittest.TestCase):
         self.assertTrue(all(result.passed for result in results))
         mock_macos.start_caffeinate.assert_not_called()
 
+    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
     @patch("tool.sd.run_test")
     @patch("tool.sd.macos")
-    def test_uses_caffeinate_on_darwin(self, mock_macos: MagicMock, mock_run_test: MagicMock) -> None:
+    def test_uses_caffeinate_on_darwin(
+        self, mock_macos: MagicMock, mock_run_test: MagicMock, _revalidate: MagicMock
+    ) -> None:
         proc = MagicMock()
         mock_macos.is_macos.return_value = True
         mock_macos.start_caffeinate.return_value = proc
