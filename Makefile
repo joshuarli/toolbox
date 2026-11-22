@@ -12,6 +12,7 @@ coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
 
-# Install the optional browser automation dependency.
+# Install shadowdriver for browser automation commands.
+SHADOWDRIVER ?= $(HOME)/d/shadowdriver/py
 sync-py:
-	uv sync --extra browser
+	uv pip install -e $(SHADOWDRIVER)

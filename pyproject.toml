@@ -10,20 +10,12 @@ dependencies = [
     "uvloop>=0.22.1",
 ]
 
-[project.optional-dependencies]
-browser = [
-    "shadowdriver",
-]
-
 [project.scripts]
 tool = "tool.cli:main"
 
 [build-system]
 requires = ["uv_build"]
 build-backend = "uv_build"
-
-[tool.uv.sources]
-shadowdriver = { path = "../../d/shadowdriver/py" }
 
 [dependency-groups]
 dev = [

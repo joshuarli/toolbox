@@ -130,21 +130,6 @@ wheels = [
 ]
 
 [[package]]
-name = "shadowdriver"
-source = { directory = "../../d/shadowdriver/py" }
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "maturin", specifier = ">=1.15,<2" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-asyncio", specifier = ">=1.4.1" },
-    { name = "ruff", specifier = ">=0.16" },
-    { name = "ty", specifier = ">=0.0.42" },
-]
-
-[[package]]
 name = "tool"
 version = "0.1.0"
 source = { editable = "." }
@@ -152,11 +137,6 @@ dependencies = [
     { name = "blessed" },
     { name = "mutagen" },
     { name = "uvloop" },
-]
-
-[package.optional-dependencies]
-browser = [
-    { name = "shadowdriver" },
 ]
 
 [package.dev-dependencies]
@@ -173,10 +153,8 @@ dev = [
 requires-dist = [
     { name = "blessed", specifier = ">=1.20" },
     { name = "mutagen", specifier = ">=1.48.1" },
-    { name = "shadowdriver", marker = "extra == 'browser'", directory = "../../d/shadowdriver/py" },
     { name = "uvloop", specifier = ">=0.22.1" },
 ]
-provides-extras = ["browser"]
 
 [package.metadata.requires-dev]
 dev = [

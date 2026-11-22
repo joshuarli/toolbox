@@ -4,17 +4,22 @@ Personal command-line tools for removable disks, movie files, and music librarie
 
 ## Install and run
 
-Requires `uv` and Python 3.15 or newer. The lockfile expects this checkout at `~/repos/toolbox` and shadowdriver at `~/d/shadowdriver`, because the path source `../../d/shadowdriver/py` is relative and uv does not expand `~`:
+Requires `uv` and Python 3.15 or newer.
 
 ```sh
 git clone https://github.com/joshuarli/toolbox.git ~/repos/toolbox
-git clone https://github.com/joshuarli/shadowdriver.git ~/d/shadowdriver
 cd ~/repos/toolbox
 uv sync
 uv run tool --help
 ```
 
-Letterboxd browser commands also need `uv sync --extra browser`. The optional dependency resolves to the shadowdriver Python package in `~/d/shadowdriver/py`.
+Letterboxd browser commands (`scrape`, `seed-year`, `login`, and others) need shadowdriver, a private local package that is not installed by `uv sync`. If you have a shadowdriver checkout, install it into this environment:
+
+```sh
+uv pip install -e ~/d/shadowdriver/py
+```
+
+Browser commands report how to do this if shadowdriver is missing. The rest of the toolbox, including local movie encoding, needs no extra setup.
 
 Run `uv run tool <name> --help` for options. Start with the [movie guide](docs/movies.md), [music guide](docs/music.md), or [disk guide](docs/sd.md).
 
