@@ -15,3 +15,12 @@ coverage:
 # Install the optional browser automation dependency.
 sync-py:
 	uv sync --extra browser
+
+.PHONY: clean
+clean:
+	@for artifact in ./.pytest_cache ./.ruff_cache; do \
+	  if test -L "$$artifact" || { test -e "$$artifact" && ! test -d "$$artifact"; }; then \
+	    printf 'make clean: %s must be a local build directory\n' "$$artifact" >&2; exit 1; \
+	  fi; \
+	done
+	rm -rf -- ./.pytest_cache ./.ruff_cache

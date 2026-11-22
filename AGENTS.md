@@ -8,6 +8,8 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 
 ## Verification
 
+`make clean` removes the generated directories `.pytest_cache`, `.ruff_cache`. It preserves the installed environment and refuses symlinked outputs.
+
 - Tiers: Edit is `uv run pytest -p no:parallel PATH::TEST`; Change is `make lint` and `make test`; Scenario is the real-fio tests (`tests/test_fio_integration.py`, fio 3.42+) and any run against real media or disks, by hand only.
 - `make coverage`: serial branch coverage into `.work/coverage/report.json`, 73% combined, about 6 min.
 - `make lint`: about 1s warm. `make test`: 709 passed and 41 skipped in 24–40s on a quiet 18-core macOS arm64 host with the minimal FFmpeg; 99s cold and 103s warm under `cpu-guard --cores 9` at load 49 (2026-11-20).
