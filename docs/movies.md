@@ -1,6 +1,6 @@
 # `tool movies`
 
-The `movies` commands encode, inspect, and remux local video files and maintain a Letterboxd-backed movie database. Local video operations use `ffmpeg` and `ffprobe`; scraping and login need the optional browser extra (`uv sync --extra browser`).
+The `movies` commands encode, inspect, and remux local video files and maintain a Letterboxd-backed movie database. Local video operations use `ffmpeg` and `ffprobe`; scraping and login need shadowdriver installed separately (see [movies-letterboxd.md](movies-letterboxd.md)).
 
 Run `uv run tool movies --help` or `uv run tool movies <command> --help` for current options.
 

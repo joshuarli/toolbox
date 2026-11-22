@@ -2,14 +2,14 @@
 
 The SQLite database defaults to `var/letterboxd/letterboxd.db` under the package's project root. `MOVIES_DATA_DIR` changes its parent directory. [paths.py](../src/tool/movies/paths.py) owns these paths.
 
-Scraping and login use the optional `shadowdriver` integration from the `~/d/shadowdriver` checkout (`uv sync --extra browser`). The managed browser profile is separate from your normal profile. Public film data is available logged out; rating statistics may be absent.
+Scraping and login use `shadowdriver`, a private local package that `uv sync` does not install. If you have a shadowdriver checkout, install it into the toolbox environment with `uv pip install -e ~/d/shadowdriver/py`. The managed browser profile is separate from your normal profile. Public film data is available logged out; rating statistics may be absent.
 
 ## Commands
 
 | Command | Behavior |
 |---|---|
 | `seed diary.csv` | Adds film slugs from a Letterboxd diary/watchlist CSV export. |
-| `seed-year YEAR` | Adds every film slug from Letterboxd's listing for that year; needs the browser extra. |
+| `seed-year YEAR` | Adds every film slug from Letterboxd's listing for that year; needs shadowdriver. |
 | `scrape [slug]` | Enriches films and discovers films through person pages; an explicit slug disables discovery. SQLite stores unfinished work. |
 | `search "title or director"` | Searches local film records. |
 | `rename DIR` | Proposes filenames from the closest database match; `--apply` performs the renames. |
