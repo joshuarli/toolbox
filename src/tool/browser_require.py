@@ -23,7 +23,8 @@ def require_shadowdriver() -> Shadowdriver:
     """Return the shadowdriver module, or raise with the install hint."""
     if shadowdriver is None:
         raise BrowserExtraMissingError(
-            "browser support requires the 'browser' extra (shadowdriver is not installed). "
-            "Run `uv sync --extra browser` to install it."
+            "browser support requires shadowdriver, which is installed separately. "
+            "Install your shadowdriver checkout with "
+            "`uv pip install -e <path-to-shadowdriver>/py`, then retry."
         )
     return shadowdriver

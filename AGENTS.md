@@ -14,8 +14,8 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - `make coverage`: serial branch coverage into `.work/coverage/report.json`, 73% combined, about 6 min.
 - `make lint`: about 1s warm. `make test`: 709 passed and 41 skipped in 24–40s on a quiet 18-core macOS arm64 host with the minimal FFmpeg; 99s cold and 103s warm under `cpu-guard --cores 9` at load 49 (2026-11-20).
 - Host tools decide what runs. Skips name the missing FFmpeg encoder, filter, or device, or fio 3.42+. The usr-installed `~/.local/bin/ffmpeg` (ffmpeg-build `tools`) lacks loudnorm, ebur128, astats, zscale, tonemap, the null muxer and libx265 (ffmpeg-build FFB-6); put Homebrew's FFmpeg first (`PATH=/opt/homebrew/bin:$PATH`) to run them: 746 passed, 4 skipped (fio).
-- Linux: run `make lint` and `make test` in a Debian trixie container with uv 0.13.7, Python 3.15 and `ffmpeg`, with the checkout at `repos/toolbox` and shadowdriver at `d/shadowdriver` under one root (728 passed, 22 skipped with FFmpeg 7.1.5).
-- `../../d/shadowdriver/py` resolves only from `~/repos/toolbox` or a mirrored layout; a clone under `.work/wt/` needs `.work/d` linked to `~/d`.
+- Linux: run `make lint` and `make test` in a Debian trixie container with uv 0.13.7, Python 3.15 and `ffmpeg`, with the checkout at `repos/toolbox` (728 passed, 22 skipped with FFmpeg 7.1.5).
+- shadowdriver is not a declared dependency; browser commands need it installed separately with `make sync-py` (or `uv pip install -e <shadowdriver>/py`). `make sync-py` defaults to `~/d/shadowdriver/py`.
 - Boundaries and their guards:
   - CLI dispatch and exit codes 0, 2, 130: `tests/test_cli.py`; movie subcommand registration: `tests/movies/test_cli_paths.py`.
   - `sd` disk qualification and erase: `tests/test_sd.py`, `tests/test_sd_geometry.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio: `tests/test_fio_integration.py` (skips without fio 3.42+).
