@@ -31,4 +31,4 @@ Completeness requires title, artist, and recording MBID. A claimed album also re
 
 Enrichment makes one release lookup, or one recording lookup without a selected release. Recoverable enrichment failures can still write the candidate with a warning. Non-success HTTP statuses raise `HttpStatusError` and are translated to `MusicBrainzRequestError`, so an outage is reported as a request failure rather than an empty result set.
 
-`tag` and `autotag` need `fpcalc` and `ACOUSTID_API_KEY`, read using `vault get ACOUSTID_API_KEY` when unset. MusicBrainz needs no key. Historical library measurements and owner decisions are in [the curation handoff](music-tagging-handoff.md).
+`tag` and `autotag` need `fpcalc` and `ACOUSTID_API_KEY`, read using `vault get ACOUSTID_API_KEY` when unset. MusicBrainz needs no key. The [roadmap](roadmap.md#campaign-music-curation) records library curation work and decisions.
