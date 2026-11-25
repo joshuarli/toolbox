@@ -151,7 +151,5 @@ PY
 
 ## Later
 
-- DSLP-7, DSLP-11–DSLP-21, DSLP-23, DSLP-24: remaining Deslop findings in [TODO-DESLOP.md](../TODO-DESLOP.md).
 - Music curation: consider a non-interactive release selector and a folder-grouped pending queue.
 - Music curation: decide whether sidecars should support folders containing multiple releases.
-- Deslop: hosted qualification requires Actions billing recovery; the accepted local gate was `make lint` and `make test` on macOS arm64 and Debian trixie arm64. The native-tool pass reported 750 tests and five fio subtests passed using FFmpeg 9.0.2 and fio 3.42. See [calibration report](https://github.com/laputa-systems/stuff/blob/main/docs/campaigns/deslop-m2.md).
