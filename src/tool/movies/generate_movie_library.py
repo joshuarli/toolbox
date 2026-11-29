@@ -3,7 +3,9 @@ import hashlib
 import html
 import json
 import os
+import shutil
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -12,11 +14,34 @@ from typing import Any
 from tool.movies.paths import data_dir
 
 MOVIE_EXTENSIONS = {".mkv", ".mp4", ".mov", ".avi", ".wmv", ".flv", ".webm", ".m4v"}
-TMDB = "REDACTED-TMDB-KEY"
+TMDB_KEY_HINT = "set TMDB_API_KEY or store it with `vault set TMDB_API_KEY`"
 
 
 def _poster_dir() -> Path:
     return data_dir() / "movie-library-data"
+
+
+def ensure_tmdb_key() -> bool:
+    """Make TMDB_API_KEY available, consulting `vault` when the environment lacks it."""
+    if bool(os.environ.get("TMDB_API_KEY")):
+        return True
+    if shutil.which("vault") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["vault", "get", "TMDB_API_KEY"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    key = result.stdout.strip()
+    if result.returncode != 0 or not key:
+        return False
+    os.environ["TMDB_API_KEY"] = key
+    return True
 
 
 def get_movie_metadata(query: str) -> dict[str, Any] | None:
@@ -34,9 +59,14 @@ def get_movie_metadata(query: str) -> dict[str, Any] | None:
         with open(meta_path, encoding="utf-8") as f:
             return json.load(f)
 
+    if not ensure_tmdb_key():
+        print(f"error: no TMDb API key; {TMDB_KEY_HINT}", file=sys.stderr)
+        sys.exit(1)
+    api_key = os.environ["TMDB_API_KEY"]
+
     try:
         # 1. Search for the movie
-        search_url = f"https://api.themoviedb.org/3/search/movie?api_key={TMDB}&query={urllib.parse.quote(clean_name)}"
+        search_url = f"https://api.themoviedb.org/3/search/movie?api_key={api_key}&query={urllib.parse.quote(clean_name)}"
         with urllib.request.urlopen(search_url) as response:
             search_data = json.loads(response.read().decode())
             if not search_data.get("results"):
@@ -46,7 +76,7 @@ def get_movie_metadata(query: str) -> dict[str, Any] | None:
             movie_id = search_data["results"][0]["id"]
 
             # 2. Get full movie details including credits (for director)
-            detail_url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={TMDB}&append_to_response=credits"
+            detail_url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={api_key}&append_to_response=credits"
             with urllib.request.urlopen(detail_url) as detail_resp:
                 full_data = json.loads(detail_resp.read().decode())
 

@@ -28,6 +28,7 @@ A normal `tool sd` run erases the selected whole disk. Movie encodes and music t
 ## Configuration and data
 
 - `music tag` needs `fpcalc` and `ACOUSTID_API_KEY`; when unset, the key is read from `vault`.
+- `movies generate-library` needs a TMDb API key in `TMDB_API_KEY`; when unset, the key is read from `vault`.
 - Movie data defaults to `var/letterboxd` under the package's project root; `MOVIES_DATA_DIR` overrides it.
 - Movie encoding requires the FFmpeg encoders described in the [encoding guide](docs/movies-encoding.md), including AudioToolbox for selected audio tracks.
 
