@@ -84,15 +84,6 @@ Next: 41
 - **Fix with:** security
 - **Effort:** S
 
-### TOOL-35 · P3 · a TMDb API key is committed in source
-
-- **Area:** movies · secrets
-- **Where:** src/tool/movies/generate_movie_library.py:15
-- **Problem:** `TMDB = "ae24...b455"` is a literal v3 API key in a tracked file, sent in query strings to api.themoviedb.org by `get_movie_metadata`. Anyone with repository read access (or any future fork or publication) gets the key, and it cannot be rotated without a commit. Other credentials in this repo (`ACOUSTID_API_KEY`) come from the environment or `vault`.
-- **Recommendation:** Read the key from `TMDB_API_KEY` with the same `vault get` fallback as AcoustID (src/tool/music/api/acoustid.py:62-84), rotate the committed key at TMDb, and document the variable in README. Accept: `rg -n 'TMDB = "' src` is empty and `generate-library fetch` without the variable prints the setup hint and exits nonzero.
-- **Fix with:** security
-- **Effort:** S
-
 ### TOOL-36 · P3 · every command imports all movie and music modules before parsing
 
 - **Area:** cli · startup
