@@ -20,7 +20,7 @@ def artist_names_contract() -> None:
 
 
 def probe_lookup_contract(stream: ProbeStream) -> None:
-    stream.get("width").upper()  # ty: ignore[unresolved-attribute]
+    stream.get("width").upper()  # ty: ignore[missing-attribute]
 
 
 async def browser_tab_contract() -> None:

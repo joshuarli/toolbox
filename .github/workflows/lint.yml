@@ -29,12 +29,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: repos/toolbox
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: joshuarli/shadowdriver
-          path: d/shadowdriver
       - uses: laputa-systems/buildlib/setup@4ed2e0a1e0a5d23911ffccdd97349d30a7885f01 # v0.3.2
         with:
           tools: cpython
@@ -43,5 +37,4 @@ jobs:
         with:
           version: 0.13.7
       - name: lint
-        working-directory: repos/toolbox
         run: make lint
