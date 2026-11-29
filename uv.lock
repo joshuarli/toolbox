@@ -120,15 +120,15 @@ wheels = [
 
 [[package]]
 name = "ruff"
-version = "0.17.4"
+version = "0.17.5"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
 wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:13e781c3c5f663e7fba737eaaeb70dd943dd55171daf316afb25cd5268cfe0c7" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7ed2f416349944f908f9574215994602242b0836844eba48eec61473033afca0" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:8ea6e0017c785f7282092b11e46338e4ebed1b9e575ebf2e55a8a1eda968241a" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:2cd025509b2e15721b426fc70fd946d71f43b3db3b08e946dfec2d696d911690" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:e3b84eb74f260d1c2dbd236fd9d4c011d4fdd0a52bdf8aea57a10e3a1b71fca5" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.4-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:6007e7f3a0e55b0fbdb947af69cf24c21b4928df6be8ef3e767c69b5ccccf496" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:b72fbc232e328bdbb9cdddf4f1aedcd61bd1aa64d75fc012114b4add0bd7f26b" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-macosx_11_0_arm64.whl", hash = "sha256:6f0db748508f04a04e3fbebcc636a5c8b3bd76274f8ed28f497c44d75c2ea2d7" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6f6a7b138edf9cc402ca736a59d9525e6d766e5395760b72e7e146e6251ac963" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:40ca8afaac309b41a5b2e09e4e7beb1f824826b93c25697c4d74f573324fba4e" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:f93d2b7d449ed9545304f6923699ca20d13c675b69f258481709a08ae61076db" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ruff-0.17.5-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:86bd1f3b83c25f9b8055c6e796f0685b39d3127ce947322098c3108cf82fd586" },
 ]
 
 [[package]]
@@ -163,20 +163,22 @@ dev = [
     { name = "joshuarli-pytest-parallel", specifier = ">=0.2.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "ruff", specifier = "==0.17.4" },
-    { name = "ty", specifier = "==0.0.99" },
+    { name = "ruff", specifier = "==0.17.5" },
+    { name = "ty", specifier = "==0.0.104" },
     { name = "uv", specifier = "==0.13.7" },
 ]
 
 [[package]]
 name = "ty"
-version = "0.0.99"
+version = "0.0.104"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
 wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.99-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:ff6957baa91b0da526c43d43fa9802526c94b168e412db0d2ca7ee1a19c0a9b1" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.99-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7cb88d3e7513dbf9d68c1e212999b7deb867fa3ac90efa8647c626e987f4cc26" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.99-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:8480617183adff4381c63d5fcfa9318aa9adc39ba3dd5d243374f2ae1e5534e1" },
-    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.99-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a95383fa343765ddbb1a2bc79038d89c9cfb12fdf3b829b69f7d95d47d8d9f1c" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:d83988dd0ace56c133417a976b798844c4c3f6b9e28b2856e5026432a6d907ee" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-macosx_11_0_arm64.whl", hash = "sha256:bab34539aedf4fb5dfcc9724874bce05fc79cb85cb783b1084e8615d4e6d6755" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6e2b7a31a117b45e88827b86746ef04760274c6813c9455a1d8fb456ac660476" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:57b142b2e1a7396e0775df67469ec89f0e519d0a842787ffb8a2f5276f61c12e" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:082468bace6f213feef97fa19aec53228c09d2b551bf169ed01c120502a40fa7" },
+    { url = "https://pypi.17166969.xyz/current/wheels/ty-0.0.104-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:344ab49886b3495a0093bb35d61b1f1b49764b27360fa43ff6b6da3820bcc180" },
 ]
 
 [[package]]
