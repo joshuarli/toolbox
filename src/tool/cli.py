@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from tool import sd
 from tool.browser_require import BrowserExtraMissingError
 from tool.movies import cli as movies_cli
-from tool.music import cli as music_cli
 from tool.sd import preflight
 
 
@@ -30,12 +29,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="encode/audit video files and manage a Letterboxd-backed movie library",
     )
     movies_cli.configure_parser(movies_parser)
-
-    music_parser = subparsers.add_parser(
-        "music",
-        help="audit/scan/tag/transcode a local audio library",
-    )
-    music_cli.configure_parser(music_parser)
     return parser
 
 

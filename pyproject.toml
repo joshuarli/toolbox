@@ -5,8 +5,6 @@ description = "various tools"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "blessed>=1.20",
-    "mutagen>=1.48.1",
     "uvloop>=0.22.1",
 ]
 
@@ -102,11 +100,8 @@ ignore_names = [
     "description", "row_factory",
     # 2. BaseHTTPRequestHandler hooks, called by http.server.
     "do_GET", "log_message",
-    # 3. Metadata (Picard) fields, enumerated with dataclasses.fields() in tags.py.
-    "albumartistsort", "originaldate", "genre", "catalognumber", "barcode", "isrc", "musicbrainz_workid",
-    "acoustid_fingerprint", "composer", "lyricist", "writer", "arranger", "producer", "conductor", "remixer", "performer",
-    # 4. ProbeStream color fields, read through its mapping accessors and in tests.
+    # 3. ProbeStream color fields, read through its mapping accessors and in tests.
     "color_primaries", "color_space",
-    # 5. Parameter names in browser_types.py Protocol stubs, which define call signatures only.
+    # 4. Parameter names in browser_types.py Protocol stubs, which define call signatures only.
     "expression", "milliseconds", "persistent", "stealth",
 ]

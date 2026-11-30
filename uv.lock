@@ -11,18 +11,6 @@ supported-markers = [
 ]
 
 [[package]]
-name = "blessed"
-version = "1.50.0"
-source = { registry = "https://pypi.17166969.xyz/current/simple/" }
-dependencies = [
-    { name = "jinxed" },
-    { name = "wcwidth" },
-]
-wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/blessed-1.50.0-py3-none-any.whl", hash = "sha256:6a693d524f7c21129dd61c4d10f11bda89911c05dc7df91219854c9ccf394cbf" },
-]
-
-[[package]]
 name = "coverage"
 version = "7.17.3"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
@@ -43,14 +31,6 @@ wheels = [
 ]
 
 [[package]]
-name = "jinxed"
-version = "2.1.0"
-source = { registry = "https://pypi.17166969.xyz/current/simple/" }
-wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/jinxed-2.1.0-py2.py3-none-any.whl", hash = "sha256:43b802d18b70e405d410fb66eb2837d1101e7e5ea922e666507bb43f34d11d09" },
-]
-
-[[package]]
 name = "joshuarli-pytest-parallel"
 version = "0.4.0"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
@@ -59,14 +39,6 @@ dependencies = [
 ]
 wheels = [
     { url = "https://pypi.17166969.xyz/current/wheels/joshuarli_pytest_parallel-0.4.0-py3-none-any.whl", hash = "sha256:9b6e6734ccb030966ffbbca5c4331b8c4b6781d76a5ca7c8a0c1bade5f6867ac" },
-]
-
-[[package]]
-name = "mutagen"
-version = "1.48.1"
-source = { registry = "https://pypi.17166969.xyz/current/simple/" }
-wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/mutagen-1.48.1-py3-none-any.whl", hash = "sha256:4f077fe87d3fc7fba259aa63d8c026b18382ca6a42ef37c61e16f1b1b5b82fe7" },
 ]
 
 [[package]]
@@ -138,8 +110,6 @@ name = "tool"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "blessed" },
-    { name = "mutagen" },
     { name = "uvloop" },
 ]
 
@@ -154,11 +124,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "blessed", specifier = ">=1.20" },
-    { name = "mutagen", specifier = ">=1.48.1" },
-    { name = "uvloop", specifier = ">=0.22.1" },
-]
+requires-dist = [{ name = "uvloop", specifier = ">=0.22.1" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -207,12 +173,4 @@ wheels = [
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c3f23f403a273900d57de6ee5ca0614c650f7f58563065dad1a4744498960e53" },
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:cbe8d03d4efcccdb7fcedecbaa1e1fa02913eaf3a74cb933634a6bc6d2ea9e2a" },
     { url = "https://pypi.17166969.xyz/current/wheels/uvloop-0.23.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:4f1798f56c6f4ba5ac11fa2869e5717926e4470d97a1dd42b4f59219d43b5027" },
-]
-
-[[package]]
-name = "wcwidth"
-version = "0.8.4"
-source = { registry = "https://pypi.17166969.xyz/current/simple/" }
-wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/wcwidth-0.8.4-py3-none-any.whl", hash = "sha256:2097bb1d28a0ba8fe177c2eb607317f9b1627b03f33ebebfd3da670b337a65ba" },
 ]
