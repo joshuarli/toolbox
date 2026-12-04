@@ -37,3 +37,11 @@ def test_cli_help_registers_expected_subcommands():
         "generate-library",
     ):
         assert command in result.stdout
+
+
+def test_serve_binds_loopback_unless_host_is_given():
+    from tool.movies.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["serve"]).host == "127.0.0.1"
+    assert parser.parse_args(["serve", "--host", "0.0.0.0"]).host == "0.0.0.0"

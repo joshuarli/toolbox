@@ -17,7 +17,6 @@ def _preflight_info() -> preflight.PreflightInfo:
         macos_major=26,
         fio_path="/opt/homebrew/bin/fio",
         fio_version="fio-3.42",
-        fio_version_tuple=(3, 42),
     )
 
 
@@ -134,6 +133,62 @@ class SafetyTests(unittest.TestCase):
             sd.validate_candidate(self.make_info(), {"disk7"}, {"disk7"})
 
 
+class EligibilityEvidenceTests(unittest.TestCase):
+    def make_info(self, **overrides: object) -> sd.DiskInfo:
+        return sd.DiskInfo.from_plist(_plist_dict("disk7", **overrides))
+
+    def test_missing_internal_is_refused(self) -> None:
+        values = _plist_dict("disk7")
+        del values["Internal"]
+        for flag in ("Ejectable", "Removable", "RemovableMedia", "RemovableMediaOrExternalDevice"):
+            values[flag] = False
+        with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+            sd.validate_target(sd.DiskInfo.from_plist(values), {"disk7"})
+
+    def test_malformed_internal_is_refused(self) -> None:
+        for malformed in ("yes", 1, None, [], {}):
+            info = self.make_info(
+                Internal=malformed,
+                Ejectable=False,
+                Removable=False,
+                RemovableMedia=False,
+                RemovableMediaOrExternalDevice=False,
+            )
+            with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+                sd.validate_target(info, {"disk7"})
+
+    def test_explicit_external_media_is_accepted(self) -> None:
+        info = self.make_info(
+            Internal=False,
+            Ejectable=False,
+            Removable=False,
+            RemovableMedia=False,
+            RemovableMediaOrExternalDevice=False,
+        )
+        sd.validate_target(info, {"disk7"})
+
+    def test_builtin_removable_reader_is_accepted(self) -> None:
+        info = self.make_info(
+            Internal=True,
+            Ejectable=False,
+            Removable=True,
+            RemovableMedia=False,
+            RemovableMediaOrExternalDevice=False,
+        )
+        sd.validate_target(info, {"disk7"})
+
+    def test_malformed_removable_evidence_does_not_grant_access(self) -> None:
+        info = self.make_info(
+            Internal=True,
+            Ejectable="yes",
+            Removable=None,
+            RemovableMedia=1,
+            RemovableMediaOrExternalDevice={},
+        )
+        with self.assertRaisesRegex(sd.SafetyError, "removable/external"):
+            sd.validate_target(info, {"disk7"})
+
+
 class RootBackingDiskTests(unittest.TestCase):
     def test_resolves_apfs_root_to_physical_whole_disk(self) -> None:
         root = {
@@ -177,6 +232,45 @@ class RootBackingDiskTests(unittest.TestCase):
             ]
         }
         self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def _apfs_with_stores(self, stores: list[object]) -> tuple[dict[str, object], dict[str, object]]:
+        root: dict[str, object] = {
+            "DeviceIdentifier": "disk9s1",
+            "APFSContainerReference": "disk9",
+        }
+        apfs: dict[str, object] = {
+            "Containers": [
+                {
+                    "ContainerReference": "disk9",
+                    "PhysicalStores": stores,
+                    "Volumes": [{"DeviceIdentifier": "disk9s1"}],
+                }
+            ]
+        }
+        return root, apfs
+
+    def test_apfs_partial_store_mapping_fails_closed(self) -> None:
+        root, apfs = self._apfs_with_stores(
+            [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": None}]
+        )
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_malformed_store_identifier_fails_closed(self) -> None:
+        for malformed in ("", "not-a-disk", "disk0p2", 42, {"DeviceIdentifier": "disk0"}):
+            root, apfs = self._apfs_with_stores(
+                [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": malformed}]
+            )
+            self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_non_mapping_store_entry_fails_closed(self) -> None:
+        root, apfs = self._apfs_with_stores([{"DeviceIdentifier": "disk0s2"}, "disk5s2"])
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), set())
+
+    def test_apfs_all_mappable_stores_resolve(self) -> None:
+        root, apfs = self._apfs_with_stores(
+            [{"DeviceIdentifier": "disk0s2"}, {"DeviceIdentifier": "disk5s2"}]
+        )
+        self.assertEqual(sd.root_backing_disks_from_plists(root, apfs), {"disk0", "disk5"})
 
 
 class ConfirmationTests(unittest.TestCase):
@@ -546,9 +640,12 @@ class ExecuteSuiteTests(unittest.TestCase):
     def _passed(self, test, fio: str, raw: str, **kwargs) -> sd.TestResult:
         return sd.TestResult(test.name, 0, 0.1)
 
+    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
     @patch("tool.sd.macos")
     @patch("tool.sd.run_test")
-    def test_skips_caffeinate_off_darwin(self, mock_run_test: MagicMock, mock_macos: MagicMock) -> None:
+    def test_skips_caffeinate_off_darwin(
+        self, mock_run_test: MagicMock, mock_macos: MagicMock, _revalidate: MagicMock
+    ) -> None:
         mock_macos.is_macos.return_value = False
         mock_run_test.side_effect = self._passed
         info = SafetyTests().make_info()
@@ -558,9 +655,12 @@ class ExecuteSuiteTests(unittest.TestCase):
         self.assertTrue(all(result.passed for result in results))
         mock_macos.start_caffeinate.assert_not_called()
 
+    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
     @patch("tool.sd.run_test")
     @patch("tool.sd.macos")
-    def test_uses_caffeinate_on_darwin(self, mock_macos: MagicMock, mock_run_test: MagicMock) -> None:
+    def test_uses_caffeinate_on_darwin(
+        self, mock_macos: MagicMock, mock_run_test: MagicMock, _revalidate: MagicMock
+    ) -> None:
         proc = MagicMock()
         mock_macos.is_macos.return_value = True
         mock_macos.start_caffeinate.return_value = proc
@@ -571,6 +671,177 @@ class ExecuteSuiteTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         mock_macos.start_caffeinate.assert_called_once_with()
         proc.terminate.assert_called_once_with()
+
+
+def _disk_plist(**overrides: object) -> dict[str, object]:
+    values = _plist_dict("disk7")
+    values["Mounted"] = False
+    values.update(overrides)
+    return values
+
+
+class FakeMacOS:
+    """Stand-in for ``tool.sd.macos`` whose disk plist can be swapped mid-run."""
+
+    def __init__(self, plist: dict[str, object]) -> None:
+        self.plist = plist
+        self.fio_launches: list[list[str]] = []
+        self.unmounts: list[str] = []
+        self.macos = MagicMock()
+        self.macos.is_macos.return_value = False
+        self.macos.sudo_prefix.return_value = ["/usr/bin/sudo", "-n"]
+        self.macos.physical_list_plist.return_value = {"WholeDisks": ["disk0", "disk7"]}
+        self.macos.root_info_plist.return_value = {
+            "DeviceIdentifier": "disk0s1",
+            "ParentWholeDisk": "disk0",
+        }
+        self.macos.disk_info_plist.side_effect = lambda target: dict(self.plist)
+        self.macos.unmount_disk.side_effect = self.unmounts.append
+
+    def fio_run(self, returncodes: list[int] | int = 0, *, after_run: object = None) -> object:
+        codes = returncodes if isinstance(returncodes, list) else [returncodes]
+        launches = {"count": 0}
+
+        def _run(command: list[str], **_kwargs: object) -> MagicMock:
+            self.fio_launches.append(command)
+            index = launches["count"]
+            launches["count"] += 1
+            returncode = codes[index] if index < len(codes) else codes[-1]
+            if callable(after_run):
+                after_run(index)
+            return MagicMock(returncode=returncode)
+
+        return _run
+
+
+class OrchestrationTests(unittest.TestCase):
+    """Drive confirmation, unmount, revalidation and every fio launch together.
+
+    ``diskutil``, ``sudo``, ``input`` and ``subprocess.run`` are patched, so no
+    real device, privilege prompt or fio process is ever touched.
+    """
+
+    def drive(
+        self,
+        fake: FakeMacOS,
+        *,
+        verify_only: bool = False,
+        returncodes: list[int] | int = 0,
+        after_run: object = None,
+        after_confirm: object = None,
+    ) -> tuple[int | None, Exception | None, list[list[str]]]:
+        confirm_hook = after_confirm if callable(after_confirm) else (lambda: None)
+
+        def _confirm(identifier: str, *, verify_only: bool, input_fn: object = None) -> None:
+            confirm_hook()
+
+        with (
+            patch("tool.sd.macos", fake.macos),
+            patch("tool.sd.Path") as mock_path,
+            patch("tool.sd.confirm_target", side_effect=_confirm),
+            patch("tool.sd.subprocess.run", side_effect=fake.fio_run(returncodes, after_run=after_run)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            mock_path.return_value.exists.return_value = True
+            mock_path.return_value.is_char_device.return_value = True
+            try:
+                return sd.run(self.args(verify_only=verify_only)), None, fake.fio_launches
+            except Exception as exc:  # the caller asserts on the exception type
+                return None, exc, fake.fio_launches
+
+    def args(self, *, verify_only: bool) -> argparse.Namespace:
+        return argparse.Namespace(
+            disk="disk7",
+            verify_only=verify_only,
+            seconds=1,
+            preflight=_preflight_info(),
+        )
+
+    def fio_targets(self, launches: list[list[str]]) -> list[str]:
+        return [
+            next(arg for arg in command if arg.startswith("--filename=")).removeprefix("--filename=")
+            for command in launches
+        ]
+
+    def test_safe_path_launches_every_workload_on_the_confirmed_disk(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+        result, error, launches = self.drive(fake)
+        self.assertIsNone(error)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(launches), 6)
+        self.assertEqual(set(self.fio_targets(launches)), {"/dev/rdisk7"})
+        self.assertEqual(fake.unmounts, ["/dev/disk7"])
+
+    def test_verify_only_launches_one_workload(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+        result, error, launches = self.drive(fake, verify_only=True)
+        self.assertIsNone(error)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(launches), 1)
+        self.assertIn("--verify_only=1", launches[0])
+
+    def test_swap_after_confirmation_starts_no_workload(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+
+        def swap() -> None:
+            fake.plist = _disk_plist(MediaName="Other Reader", TotalSize=32_000_000_000)
+
+        result, error, launches = self.drive(fake, after_confirm=swap)
+        self.assertIsInstance(error, sd.SafetyError)
+        self.assertIsNone(result)
+        self.assertEqual(launches, [])
+
+    def test_swap_between_workloads_starts_no_later_workload(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+
+        def swap_after_first(index: int) -> None:
+            if index == 0:
+                fake.plist = _disk_plist(MediaName="Other Reader", TotalSize=32_000_000_000)
+
+        _result, error, launches = self.drive(fake, after_run=swap_after_first)
+        self.assertIsInstance(error, sd.SafetyError)
+        self.assertEqual(self.fio_targets(launches), ["/dev/rdisk7"])
+
+    def test_reappearing_mount_between_workloads_stops_the_suite(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+
+        def remount_after_first(index: int) -> None:
+            if index == 0:
+                fake.plist = _disk_plist(Mounted=True, MountPoint="/Volumes/CARD")
+
+        _result, error, launches = self.drive(fake, after_run=remount_after_first)
+        self.assertIsInstance(error, sd.SafetyError)
+        self.assertEqual(len(launches), 1)
+
+    def test_failed_first_workload_starts_no_later_workload(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+        result, error, launches = self.drive(fake, returncodes=[1, 0])
+        self.assertIsNone(error)
+        self.assertEqual(result, 1)
+        self.assertEqual(len(launches), 1)
+        self.assertIn("--rw=read", launches[0])
+
+    def test_failed_integrity_after_workloads_is_reported(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+        result, error, launches = self.drive(fake, returncodes=[0, 0, 0, 0, 0, 9])
+        self.assertIsNone(error)
+        self.assertEqual(result, 1)
+        self.assertEqual(len(launches), 6)
+
+    def test_failed_unmount_starts_no_workload(self) -> None:
+        fake = FakeMacOS(_disk_plist())
+        fake.macos.unmount_disk.side_effect = sd.SdError("could not unmount /dev/disk7")
+        result, error, launches = self.drive(fake)
+        self.assertIsInstance(error, sd.SdError)
+        self.assertIsNone(result)
+        self.assertEqual(launches, [])
+
+    def test_unknown_mount_state_is_refused_before_raw_access(self) -> None:
+        fake = FakeMacOS(_plist_dict("disk7"))
+        result, error, launches = self.drive(fake)
+        self.assertIsInstance(error, sd.SafetyError)
+        self.assertIsNone(result)
+        self.assertEqual(launches, [])
 
 
 class ParserTests(unittest.TestCase):

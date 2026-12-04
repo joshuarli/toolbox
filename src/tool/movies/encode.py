@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -181,7 +181,7 @@ def iter_ffmpeg_progress(lines: Iterable[str]) -> Iterable[FfmpegProgress]:
 
 
 class ProgressDisplay:
-    def __init__(self, enabled: bool):
+    def __init__(self, enabled: bool) -> None:
         self.enabled = enabled
         self.statuses: dict[str, ProgressStatus] = {}
         self.lines_rendered = 0
@@ -775,7 +775,7 @@ def _choose_streams(
     label: str,
     streams: list[probe.ProbeStream],
     default_nums: list[int],
-    describe,
+    describe: Callable[[int, probe.ProbeStream], str],
     *,
     allow_none: bool = False,
     compatible_codecs: set[str] | None = None,
@@ -889,26 +889,6 @@ def locked_print(message: str, lock: threading.Lock | None = None) -> None:
         print(message)
 
 
-def _applescript_string(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def notify_user(title: str, message: str) -> None:
-    if sys.platform != "darwin" or not sys.stdout.isatty() or shutil.which("osascript") is None:
-        return
-    script = f'display notification "{_applescript_string(message)}" with title "{_applescript_string(title)}"'
-    try:
-        subprocess.run(
-            ["osascript", "-e", script],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-            check=False,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        pass
-
-
 def run_encode(
     cmd: list[str],
     duration: float,
@@ -1013,7 +993,6 @@ def _check_source_quality(src: Path, info: probe.ProbeInfo, assume_yes: bool) ->
     print(f"Skipping quality source: {src.name}")
     print(f"  Quality score: {score}/100 — {', '.join(reasons)}")
     print(f"  Source looks {level}. Use --yes to force a re-encode.")
-    # notify_user("Encode skipped", f"{src.name} already scores {score}/100.")
     return False
 
 

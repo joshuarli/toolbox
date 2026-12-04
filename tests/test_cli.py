@@ -15,7 +15,6 @@ def _preflight_info() -> preflight.PreflightInfo:
         macos_major=26,
         fio_path="/opt/homebrew/bin/fio",
         fio_version="fio-3.42",
-        fio_version_tuple=(3, 42),
     )
 
 

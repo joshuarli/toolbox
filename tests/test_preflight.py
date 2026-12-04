@@ -130,7 +130,6 @@ class RunPreflightTests(unittest.TestCase):
         self.assertEqual(info.macos_major, 26)
         self.assertEqual(info.fio_path, "/opt/homebrew/bin/fio")
         self.assertEqual(info.fio_version, "fio-3.42")
-        self.assertEqual(info.fio_version_tuple, (3, 42))
 
 
 if __name__ == "__main__":

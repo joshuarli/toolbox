@@ -1,4 +1,5 @@
 import argparse
+import sqlite3
 from pathlib import Path
 
 import uvloop
@@ -43,7 +44,7 @@ def _cc(pct: int) -> str:
     return BR
 
 
-def _fmt_conf(query_title: str, query_year: int | None, row) -> str:
+def _fmt_conf(query_title: str, query_year: int | None, row: sqlite3.Row) -> str:
     bd = confidence_breakdown(query_title, query_year, row)
     pct = match_confidence(query_title, query_year, row)
     cc = _cc(pct)
@@ -311,7 +312,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_library_fetch.set_defaults(handler=lambda args: generate_movie_library.run_fetch(args.query))
 
     p_serve = sub.add_parser("serve", example="tool movies serve", help="serve the Letterboxd library web UI")
-    p_serve.add_argument("--host", default="", help="bind address (default: all interfaces)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="bind address; use 0.0.0.0 for LAN access (default: 127.0.0.1)")
     p_serve.add_argument("--port", type=int, default=8000, help="bind port (default: 8000)")
     p_serve.set_defaults(handler=cmd_serve)
 

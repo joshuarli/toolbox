@@ -103,21 +103,25 @@ def parse_fps(r: str) -> float:
         return 0.0
 
 
-def _to_int(value: Any, default: int = 0) -> int:
+def _to_int(value: str | float | None, default: int = 0) -> int:
+    if value is None:
+        return default
     try:
         return int(value)
     except TypeError, ValueError:
         return default
 
 
-def _to_float(value: Any, default: float = 0.0) -> float:
+def _to_float(value: str | float | None, default: float = 0.0) -> float:
+    if value is None:
+        return default
     try:
         return float(value)
     except TypeError, ValueError:
         return default
 
 
-def _to_str(value: Any, default: str = "") -> str:
+def _to_str(value: object, default: str = "") -> str:
     return default if value is None else str(value)
 
 
@@ -137,7 +141,7 @@ class ProbeFormat:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if hasattr(self, key):
             return getattr(self, key)
         return self.raw.get(key, default)
@@ -193,7 +197,7 @@ class ProbeStream:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if hasattr(self, key):
             return getattr(self, key)
         return self.raw.get(key, default)
@@ -217,7 +221,7 @@ class ProbeInfo:
             raw=data,
         )
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: object = None) -> object:
         if key == "streams":
             return self.streams
         if key == "format":
@@ -473,28 +477,6 @@ def analyze_audio(stream: ProbeStream) -> tuple[dict[str, Any], list[str]]:
             flags.append("low_audio_br")
 
     return info, flags
-
-
-def mp4_sub_args(streams: list[ProbeStream]) -> list[str]:
-    """Return ffmpeg map+codec args for MP4-compatible subtitle streams.
-
-    Text-based subtitles (SRT, ASS, WebVTT) are mapped and converted to
-    mov_text — the only subtitle format MP4 containers natively support.
-    Image-based subtitles (PGS, VobSub) cannot be stored in MP4 and are
-    silently dropped. ASS/SSA styling (fonts, positioning, colour) is lost
-    in the mov_text conversion; plain dialogue text is preserved.
-    Returns a flat list of ffmpeg args, empty if no compatible subs found.
-    """
-    text_indices = [
-        i for i, s in enumerate(streams) if s.codec_type == "subtitle" and s.codec_name.lower() in TEXT_SUB_CODECS
-    ]
-    if not text_indices:
-        return []
-    args: list[str] = []
-    for i in text_indices:
-        args += ["-map", f"0:{i}"]
-    args += ["-c:s", "mov_text"]
-    return args
 
 
 def describe_sub(stream: ProbeStream) -> str:

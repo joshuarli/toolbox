@@ -34,11 +34,12 @@ class DiskInfo:
     device_node: str
     whole_disk: bool
     writable: bool
-    internal: bool
-    ejectable: bool
-    removable: bool
-    removable_media: bool
-    removable_media_or_external: bool
+    internal: bool | None
+    ejectable: bool | None
+    removable: bool | None
+    removable_media: bool | None
+    removable_media_or_external: bool | None
+    mounted: bool | None
     bus_protocol: str
     media_name: str
     media_type: str
@@ -55,6 +56,10 @@ class DiskInfo:
             value = data.get(key, False)
             return value if isinstance(value, bool) else False
 
+        def tri_boolean(key: str) -> bool | None:
+            value = data.get(key)
+            return value if isinstance(value, bool) else None
+
         def string(key: str) -> str:
             value = data.get(key, "")
             return value if isinstance(value, str) else ""
@@ -64,6 +69,15 @@ class DiskInfo:
             if isinstance(value, bool):
                 return 0
             return value if isinstance(value, int) else 0
+
+        def mounted_state() -> bool | None:
+            mounted = data.get("Mounted")
+            if isinstance(mounted, bool):
+                return mounted
+            mount_point = data.get("MountPoint")
+            if isinstance(mount_point, str):
+                return bool(mount_point)
+            return None
 
         device_node = data.get("DeviceNode")
         if not isinstance(device_node, str) or not device_node:
@@ -77,11 +91,12 @@ class DiskInfo:
             device_node=device_node,
             whole_disk=boolean("WholeDisk"),
             writable=writable,
-            internal=boolean("Internal"),
-            ejectable=boolean("Ejectable"),
-            removable=boolean("Removable"),
-            removable_media=boolean("RemovableMedia"),
-            removable_media_or_external=boolean("RemovableMediaOrExternalDevice"),
+            internal=tri_boolean("Internal"),
+            ejectable=tri_boolean("Ejectable"),
+            removable=tri_boolean("Removable"),
+            removable_media=tri_boolean("RemovableMedia"),
+            removable_media_or_external=tri_boolean("RemovableMediaOrExternalDevice"),
+            mounted=mounted_state(),
             bus_protocol=string("BusProtocol"),
             media_name=string("MediaName"),
             media_type=string("MediaType"),
@@ -97,12 +112,16 @@ class DiskInfo:
     def is_removable_or_external(self) -> bool:
         # A built-in SD reader can report Internal=True while its media
         # remains ejectable/removable. External fixed media is accepted.
+        # Absent or malformed flags carry no evidence, so only an explicit
+        # False Internal or an explicit True removable flag grants access.
+        if self.internal is None:
+            return False
         return (
             not self.internal
-            or self.ejectable
-            or self.removable
-            or self.removable_media
-            or self.removable_media_or_external
+            or self.ejectable is True
+            or self.removable is True
+            or self.removable_media is True
+            or self.removable_media_or_external is True
         )
 
 
@@ -268,12 +287,12 @@ def root_backing_disks_from_plists(
             result: set[str] = set()
             for store in stores:
                 if not isinstance(store, Mapping):
-                    continue
+                    return set()
                 identifier = store.get("DeviceIdentifier")
-                if isinstance(identifier, str):
-                    whole = whole_disk_for_identifier(identifier)
-                    if whole is not None:
-                        result.add(whole)
+                whole = whole_disk_for_identifier(identifier) if isinstance(identifier, str) else None
+                if whole is None:
+                    return set()
+                result.add(whole)
             return result
         return set()
 
@@ -542,6 +561,12 @@ def confirm_target(
         raise SdError("confirmation did not match")
 
 
+def _tri_state_label(value: bool | None) -> str:
+    if value is None:
+        return "unknown"
+    return "yes" if value else "no"
+
+
 def print_target(info: DiskInfo, *, verify_only: bool) -> None:
     print("=" * 72)
     print("sd — raw-device SD/removable-media qualification")
@@ -552,8 +577,8 @@ def print_target(info: DiskInfo, *, verify_only: bool) -> None:
     print(f"protocol:   {info.bus_protocol or '(unknown)'}")
     print(f"capacity:   {format_size(info.total_size)}")
     print(f"block size: {info.block_size} bytes")
-    print(f"internal:   {'yes' if info.internal else 'no'}")
-    print(f"ejectable:  {'yes' if info.ejectable else 'no'}")
+    print(f"internal:   {_tri_state_label(info.internal)}")
+    print(f"ejectable:  {_tri_state_label(info.ejectable)}")
     if verify_only:
         print("\nVERIFY ONLY: fio will read and validate verification data from a previous full run.")
     else:
@@ -583,6 +608,18 @@ def same_device(before: DiskInfo) -> DiskInfo:
     return after
 
 
+def _require_unmounted(info: DiskInfo) -> None:
+    if info.mounted is not False:
+        raise SafetyError(f"{info.identifier} is not proven unmounted; refusing raw access")
+
+
+def revalidate_target(expected: DiskInfo) -> DiskInfo:
+    """Prove the same eligible, unmounted disk before another raw fio launch."""
+    current = same_device(expected)
+    _require_unmounted(current)
+    return current
+
+
 def prepare_target(identifier: str, *, verify_only: bool) -> DiskInfo:
     try:
         normalized = normalize_disk(identifier)
@@ -594,6 +631,7 @@ def prepare_target(identifier: str, *, verify_only: bool) -> DiskInfo:
     confirm_target(normalized, verify_only=verify_only)
     macos.unmount_disk(before.device_node)
     after = same_device(before)
+    _require_unmounted(after)
     raw_path = Path(after.raw_node)
     if not raw_path.exists() or not raw_path.is_char_device():
         raise SafetyError(f"raw character device is unavailable: {after.raw_node}")
@@ -642,15 +680,25 @@ def execute_suite(
         caffeinate = macos.start_caffeinate()
 
     results: list[TestResult] = []
+
+    def launch(test: FioTest) -> bool:
+        current = revalidate_target(info)
+        result = run_test(test, fio, current.raw_node, use_sudo=use_sudo)
+        results.append(result)
+        return result.passed
+
     try:
         if verify_only:
-            results.append(run_test(FioTest.verify_only(), fio, info.raw_node, use_sudo=use_sudo))
+            launch(FioTest.verify_only())
             return results
         print(f"\nPerformance workloads: QD1, {seconds}s each. The integrity pass has no time limit.")
-        results.extend(run_test(test, fio, info.raw_node, use_sudo=use_sudo) for test in benchmark_tests(seconds))
+        for test in benchmark_tests(seconds):
+            if not launch(test):
+                print(f"\nStopping after {test.name} failed; no further writes will start.")
+                return results
         print("\nFinal qualification: full-device write → flush → read → CRC32C verification.")
         print("Verification continues after mismatches so damage can surface.")
-        results.append(run_test(FioTest.integrity(), fio, info.raw_node, use_sudo=use_sudo))
+        launch(FioTest.integrity())
         return results
     finally:
         if caffeinate is not None:

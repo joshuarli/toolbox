@@ -1,6 +1,6 @@
 # `tool movies`
 
-The `movies` commands encode, inspect, and remux local video files and maintain a Letterboxd-backed movie database. Local video operations use `ffmpeg` and `ffprobe`; scraping and login need the optional browser extra (`uv sync --extra browser`).
+The `movies` commands encode, inspect, and remux local video files and maintain a Letterboxd-backed movie database. Local video operations use `ffmpeg` and `ffprobe`; scraping and login need shadowdriver installed separately (see [movies-letterboxd.md](movies-letterboxd.md)).
 
 Run `uv run tool movies --help` or `uv run tool movies <command> --help` for current options.
 
@@ -15,9 +15,11 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 | `merge-srt` | Merge matching sidecar SRT files into MP4/MKV files in a directory. |
 | `generate-library` | Generate a static movie-library page or fetch metadata for one title. |
 
+`generate-library` needs a TMDb API key in `TMDB_API_KEY`; when unset, the key is read with `vault get TMDB_API_KEY`. Cached metadata is used without a key.
+
 ## Letterboxd library
 
-`search`, `rename`, `scrape`, `seed`, `login`, `kill`, `serve`, and `fetch-images` use the local Letterboxd database. `rename` previews changes unless `--apply` is passed. See [movies-letterboxd.md](movies-letterboxd.md) for database location, browser setup, and crawl behavior.
+`search`, `rename`, `scrape`, `seed`, `seed-year`, `login`, `kill`, `serve`, and `fetch-images` use the local Letterboxd database. `rename` previews changes unless `--apply` is passed. See [movies-letterboxd.md](movies-letterboxd.md) for database location, browser setup, and crawl behavior.
 
 Examples:
 

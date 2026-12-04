@@ -26,7 +26,7 @@ class ReferenceFormatter(argparse.HelpFormatter):
 
 
 class CommandParser(argparse.ArgumentParser):
-    def __init__(self, *args, example: str = "", **kwargs):
+    def __init__(self, *args: Any, example: str = "", **kwargs: Any) -> None:
         self.example = example
         super().__init__(*args, **kwargs)
         if self.prog != "tool":

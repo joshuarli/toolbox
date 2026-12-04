@@ -222,25 +222,67 @@ const pageObs = new IntersectionObserver(entries => {
   if (entries[0].isIntersecting && !searchActive && !loading) loadMore();
 }, { rootMargin: '400px' });
 
-function starsHtml(r) {
+function stars(r) {
   if (r == null) return '';
   const full = Math.floor(r), half = (r-full) >= 0.25 && (r-full) < 0.75, empty = 5-full-(half?1:0);
   return '★'.repeat(full) + (half?'½':'') + '☆'.repeat(empty);
 }
 
-function cardHtml(m) {
-  const img = m.posterUrl || m.backdropUrl;
-  const thumb = img ? `<img class="card-img" data-src="${img}" alt="">` : `<div class="card-img card-img-empty"></div>`;
-  const rating = m.rating != null ? `<span class="card-rating" title="${m.rating.toFixed(2)}">${starsHtml(m.rating)}</span>` : '';
-  return `<a class="card" href="/${m.id}/">${thumb}<div class="card-body"><div class="card-title">${m.title}</div><div class="card-meta">${m.year ? m.year+' · ':'' }${m.directors||''}</div>${rating}</div></a>`;
+function safeUrl(u) {
+  if (typeof u !== 'string' || !u) return '';
+  if (u.startsWith('/') && !u.startsWith('//')) return u;
+  try {
+    const p = new URL(u, location.href);
+    return (p.protocol === 'http:' || p.protocol === 'https:') ? u : '';
+  } catch { return ''; }
+}
+
+function card(m) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.setAttribute('href', safeUrl('/' + m.id + '/'));
+  const img = safeUrl(m.posterUrl || m.backdropUrl);
+  if (img) {
+    const thumb = document.createElement('img');
+    thumb.className = 'card-img';
+    thumb.dataset.src = img;
+    thumb.alt = '';
+    a.appendChild(thumb);
+  } else {
+    const empty = document.createElement('div');
+    empty.className = 'card-img card-img-empty';
+    a.appendChild(empty);
+  }
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  title.textContent = m.title;
+  body.appendChild(title);
+  const meta = document.createElement('div');
+  meta.className = 'card-meta';
+  meta.textContent = (m.year ? m.year + ' · ' : '') + (m.directors || '');
+  body.appendChild(meta);
+  if (m.rating != null) {
+    const rating = document.createElement('span');
+    rating.className = 'card-rating';
+    rating.title = m.rating.toFixed(2);
+    rating.textContent = stars(m.rating);
+    body.appendChild(rating);
+  }
+  a.appendChild(body);
+  return a;
 }
 
 function appendCards(items, clear) {
-  if (clear) grid.innerHTML = '';
-  const t = document.createElement('template');
-  t.innerHTML = items.map(cardHtml).join('');
-  for (const img of t.content.querySelectorAll('img[data-src]')) imgObs.observe(img);
-  grid.appendChild(t.content);
+  if (clear) grid.replaceChildren();
+  const imgs = [];
+  for (const m of items) {
+    const node = card(m);
+    imgs.push(...node.querySelectorAll('img[data-src]'));
+    grid.appendChild(node);
+  }
+  for (const img of imgs) imgObs.observe(img);
 }
 
 function loadMore() {
@@ -259,7 +301,7 @@ input.addEventListener('input', () => {
   debounce = setTimeout(() => {
     const q = input.value.trim();
     if (!q) {
-      searchActive = false; offset = 0; grid.innerHTML = ''; loadMore(); pageObs.observe(sentinel);
+      searchActive = false; offset = 0; appendCards([], true); loadMore(); pageObs.observe(sentinel);
     } else {
       searchActive = true; pageObs.unobserve(sentinel);
       fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json()).then(data => appendCards(data, true));
@@ -297,17 +339,55 @@ const imgObs = new IntersectionObserver(entries => {
 
 function slugToName(s) { return s.replace(/-\\d+$/, '').split('-').map(w => w[0].toUpperCase()+w.slice(1)).join(' '); }
 
-function starsHtml(r) {
+function stars(r) {
   if (r == null) return '';
   const full = Math.floor(r), half = (r-full) >= 0.25 && (r-full) < 0.75, empty = 5-full-(half?1:0);
   return '★'.repeat(full) + (half?'½':'') + '☆'.repeat(empty);
 }
 
-function cardHtml(m) {
-  const img = m.posterUrl || m.backdropUrl;
-  const thumb = img ? `<img class="card-img" data-src="${img}" alt="">` : `<div class="card-img card-img-empty"></div>`;
-  const rating = m.rating != null ? `<span class="card-rating">${starsHtml(m.rating)}</span>` : '';
-  return `<a class="card" href="/${m.id}/">${thumb}<div class="card-body"><div class="card-title">${m.title}</div><div class="card-meta">${m.year||''}</div>${rating}</div></a>`;
+function safeUrl(u) {
+  if (typeof u !== 'string' || !u) return '';
+  if (u.startsWith('/') && !u.startsWith('//')) return u;
+  try {
+    const p = new URL(u, location.href);
+    return (p.protocol === 'http:' || p.protocol === 'https:') ? u : '';
+  } catch { return ''; }
+}
+
+function card(m) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.setAttribute('href', safeUrl('/' + m.id + '/'));
+  const img = safeUrl(m.posterUrl || m.backdropUrl);
+  if (img) {
+    const thumb = document.createElement('img');
+    thumb.className = 'card-img';
+    thumb.dataset.src = img;
+    thumb.alt = '';
+    a.appendChild(thumb);
+  } else {
+    const empty = document.createElement('div');
+    empty.className = 'card-img card-img-empty';
+    a.appendChild(empty);
+  }
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  title.textContent = m.title;
+  body.appendChild(title);
+  const meta = document.createElement('div');
+  meta.className = 'card-meta';
+  meta.textContent = m.year || '';
+  body.appendChild(meta);
+  if (m.rating != null) {
+    const rating = document.createElement('span');
+    rating.className = 'card-rating';
+    rating.textContent = stars(m.rating);
+    body.appendChild(rating);
+  }
+  a.appendChild(body);
+  return a;
 }
 
 if (!q) {
@@ -320,10 +400,13 @@ if (!q) {
     document.getElementById('person-name').textContent = slugToName(q);
     const roles = [...new Set(data.flatMap(m => m.roles))];
     document.getElementById('person-roles').textContent = roles.join(' · ');
-    const t = document.createElement('template');
-    t.innerHTML = data.map(cardHtml).join('');
-    for (const img of t.content.querySelectorAll('img[data-src]')) imgObs.observe(img);
-    grid.appendChild(t.content);
+    const imgs = [];
+    for (const m of data) {
+      const node = card(m);
+      imgs.push(...node.querySelectorAll('img[data-src]'));
+      grid.appendChild(node);
+    }
+    for (const img of imgs) imgObs.observe(img);
   });
 }
   </script>
@@ -595,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def run(host: str = "", port: int = 8000) -> None:
+def run(host: str, port: int) -> None:
     configure(db_path(), data_dir() / "static" / "img")
     ensure_fts()
     print(f"http://localhost:{port}")

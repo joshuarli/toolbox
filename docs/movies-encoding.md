@@ -14,7 +14,7 @@ The source quality check skips scores of 72 or higher, except sources flagged `n
 |---|---|
 | Default | Keeps the source and writes a sibling output. |
 | `--delete` | Stages in the destination filesystem, validates structure and the metadata/size/BPP gate, publishes the output and sidecars with no-clobber semantics, and only then removes the source. |
-| `--in-place` | Accepts MP4 inputs, stages in the destination filesystem, validates structure, atomically replaces the original path with the encoded output, and intentionally omits the score gate. |
+| `--in-place` | Accepts MP4 inputs, stages in the destination filesystem, validates structure, renames the source aside, rechecks its identity, then atomically renames the encoded output onto the original path, and intentionally omits the score gate. The original path is briefly empty between the two renames. |
 
 `--delete` and `--in-place` are mutually exclusive and reject `--yes`. `--tmp-dir` selects scratch space for either destructive mode and must be on the same filesystem as each destination; otherwise staging is destination-local. Every final path in a batch — outputs and sidecars — is validated for collisions before any work starts. Publication publishes with `O_EXCL` semantics and rolls back only artifacts created by the operation; an existing destination is never overwritten. A replace happens only while the source still matches the file that was probed (device, inode, mtime, size); otherwise the operation refuses and keeps the staged output.
 
@@ -31,5 +31,5 @@ HDR-tagged sources stop by default. `--hdr-policy retag` changes tags without ch
 ## Other conversions
 
 - `movies mkvtomp4` defaults to dry-run. With `--apply`, it copies MP4-compatible streams, converts compatible text subtitles, and extracts unsupported audio/subtitles into sidecars. All outputs are staged before publication; existing paths are preserved. Unsupported or missing video is refused.
-- `movies loudnorm` requests −16 LUFS and −1.5 dBTP. It measures integrated loudness and true peak, then applies a linear gain that lands integrated loudness on target without breaching −1.5 dBTP, bounded by the applicable peak limit. An input near target (|gain| < 0.1 dB) is left alone. Invalid measurements fail, and an existing output is skipped.
+- `movies loudnorm` requests −16 LUFS and −1.5 dBTP. It measures integrated loudness and true peak with FFmpeg's null muxer, then applies a linear gain that lands integrated loudness on target without breaching −1.5 dBTP, bounded by the applicable peak limit. An input near target (|gain| < 0.1 dB) is left alone. Invalid measurements fail, and an existing output is skipped.
 - `movies merge-srt DIR` replaces matched MP4/MKV containers with subtitle-bearing versions, then attempts to trash the merged SRT.

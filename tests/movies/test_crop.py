@@ -8,14 +8,6 @@ from tool.movies.crop import CropRect, detect_crop, parse_cropdetect, select_cro
 from .conftest import ffmpeg_names
 
 
-def _has_lavfi() -> bool:
-    try:
-        proc = subprocess.run(["ffmpeg", "-hide_banner", "-demuxers"], capture_output=True, text=True, timeout=30)
-    except Exception:
-        return False
-    return proc.returncode == 0 and " lavfi " in f" {proc.stdout} "
-
-
 def test_parse_cropdetect_extracts_all_rectangles() -> None:
     stderr = """
 [Parsed_cropdetect_0 @ 0x1] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:0 t:0.0 crop=640:360:40:60
@@ -75,7 +67,7 @@ def test_select_crop_keeps_modal_crop_when_expansion_is_isolated() -> None:
     assert select_crop([crop] * 18 + [outlier], 720, 480) == crop
 
 
-@pytest.mark.skipif(not _has_lavfi() or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi demuxer and libx264 encoder required")
+@pytest.mark.skipif("lavfi" not in ffmpeg_names("-devices") or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi input device and libx264 encoder required")
 def test_detect_crop_keeps_expanded_scenes_in_mixed_aspect_video(tmp_path: Path) -> None:
     path = tmp_path / "mixed-aspect.mp4"
     subprocess.run(
@@ -109,7 +101,7 @@ def test_detect_crop_keeps_expanded_scenes_in_mixed_aspect_video(tmp_path: Path)
     assert detect_crop(path, 12.0, 640, 480, samples=12, frames_per_sample=3) is None
 
 
-@pytest.mark.skipif(not _has_lavfi() or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi demuxer and libx264 encoder required")
+@pytest.mark.skipif("lavfi" not in ffmpeg_names("-devices") or "libx264" not in ffmpeg_names("-encoders"), reason="lavfi input device and libx264 encoder required")
 def test_detect_crop_finds_fixed_black_borders(tmp_path: Path) -> None:
     path = tmp_path / "bordered.mp4"
     subprocess.run(
