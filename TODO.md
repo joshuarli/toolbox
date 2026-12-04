@@ -75,20 +75,11 @@ Next: 41
 - **Fix with:** durable-state
 - **Effort:** S
 
-### TOOL-34 · P3 · AcoustID HTTP errors print the API key
-
-- **Area:** music · secrets
-- **Where:** src/tool/music/api/acoustid.py:96-105, src/tool/music/http.py:21, src/tool/music/http.py:121
-- **Problem:** The key is sent as the `client` query parameter, `HttpStatusError` embeds the full URL, and the AcoustID handler prints it. A mocked 503 printed `HTTP 503 from https://api.acoustid.org/v2/lookup?client=FAKE_SECRET&...` to stderr, so any captured log or pasted error carries the key.
-- **Recommendation:** Redact credential query parameters (at least `client`) when formatting `HttpStatusError`, or send the key in the POST body. Accept: a lookup test with a fake key and a 503 asserting the key is absent from the exception text and stderr.
-- **Fix with:** security
-- **Effort:** S
-
-### TOOL-36 · P3 · every command imports all movie and music modules before parsing
+### TOOL-36 · P3 · every command imports all movie modules before parsing
 
 - **Area:** cli · startup
-- **Where:** src/tool/cli.py:1-38, src/tool/movies/cli.py:1-30, src/tool/music/cli.py
-- **Problem:** `tool.cli` imports both command packages eagerly, and each package's cli.py imports every implementation module (scraper, serve, encode, scan, tags, mutagen and so on) so it can register handlers. `python -X importtime -m tool --help` attributes 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46–0.55 s wall for `--help` (5 runs, 2026-11-20, macOS arm64, host load 39, so absolute numbers are noisy). Every invocation, including `--help`, `sd`, and quick `music audit` calls, pays it.
+- **Where:** src/tool/cli.py, src/tool/movies/cli.py
+- **Problem:** `tool.cli` imports the movies package eagerly, and its cli.py imports every implementation module (scraper, serve, encode, scan and so on) so it can register handlers. On 2026-11-20 `python -X importtime -m tool --help` attributed 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46-0.55 s wall for `--help` (5 runs, macOS arm64, host load 39, so absolute numbers are noisy). The music package has since left the repository, so the cost is remeasurable and lower. Every invocation, including `--help` and `sd`, still pays it.
 - **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
 - **Fix with:** make-it-fast
 - **Effort:** S
@@ -124,7 +115,7 @@ Next: 41
 
 - **Area:** bench · coverage
 - **Where:** repository (no bench target or harness); AGENTS.md `## Verification` (performance workload: none)
-- **Problem:** No representative benchmark covers CLI startup, per-file music audit and scan overhead, or movies serve search latency. Regressions in these paths are difficult to detect and attribute.
-- **Recommendation:** When changing these paths, add representative paired workloads for CLI startup and music audit with completed-work checks and interleaved baseline and candidate samples; use profiling and query plans for attribution.
+- **Problem:** No representative benchmark covers CLI startup or movies serve search latency. Regressions in these paths are difficult to detect and attribute.
+- **Recommendation:** When changing these paths, add representative paired workloads for CLI startup and movies serve search with completed-work checks and interleaved baseline and candidate samples; use profiling and query plans for attribution.
 - **Fix with:** make-it-fast
 - **Effort:** M
