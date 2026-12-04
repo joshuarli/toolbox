@@ -4,6 +4,7 @@ from pathlib import Path
 
 import uvloop
 
+from tool.help import CommandParser
 from tool.movies import (
     encode,
     fetch_images,
@@ -184,14 +185,14 @@ def cmd_merge_srt(args: argparse.Namespace) -> None:
     merge_srt.merge_all(args.directory)
 
 
-def _add_encode_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
     p = sub.add_parser(
-        "encode",
+        "encode", example="tool movies encode hq movie.mkv",
         help="encode files with Apple-friendly HEVC/AAC presets",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("preset", choices=encode.PRESETS.keys())
-    p.add_argument("paths", nargs="+", type=Path)
+    p.add_argument("preset", choices=encode.PRESETS.keys(), help="encoding preset")
+    p.add_argument("paths", nargs="+", type=Path, help="files or directories to encode")
     p.add_argument(
         "--hdr-policy",
         choices=("abort", "retag", "tonemap"),
@@ -235,38 +236,38 @@ def _add_encode_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
-    parser.description = "Encode/audit video files and manage a Letterboxd-backed movie library."
-    sub = parser.add_subparsers(dest="movies_cmd", required=True)
+    parser.description = "Encode/audit video files and manage a Letterboxd-backed movie library. MOVIES_DATA_DIR overrides the movie data directory."
+    sub = parser.add_subparsers(dest="movies_cmd", required=True, parser_class=CommandParser)
 
     _add_encode_parser(sub)
 
     p_mkvtomp4 = sub.add_parser(
-        "mkvtomp4", help="remux supported MKV streams to MP4 and extract unsupported streams"
+        "mkvtomp4", example="tool movies mkvtomp4 movie.mkv", help="remux supported MKV streams to MP4 and extract unsupported streams"
     )
     p_mkvtomp4.add_argument("file", nargs="+", type=Path, help="MKV file(s) to remux")
     p_mkvtomp4.add_argument("--apply", action="store_true", help="actually remux (default is dry run)")
     p_mkvtomp4.add_argument("--dest", default=None, help="output directory (default: same as source)")
     p_mkvtomp4.set_defaults(handler=cmd_mkvtomp4)
 
-    p_loudnorm = sub.add_parser("loudnorm", help="normalize audio loudness to -16 LUFS")
-    p_loudnorm.add_argument("file", nargs="+", type=Path)
+    p_loudnorm = sub.add_parser("loudnorm", example="tool movies loudnorm movie.mp4", help="normalize audio loudness to -16 LUFS")
+    p_loudnorm.add_argument("file", nargs="+", type=Path, help="files to normalize")
     p_loudnorm.set_defaults(handler=cmd_loudnorm)
 
-    p_scan = sub.add_parser("scan", help="scan movie files for encode quality issues")
+    p_scan = sub.add_parser("scan", example="tool movies scan .", help="scan movie files for encode quality issues")
     p_scan.add_argument("paths", nargs="*", type=Path, default=[Path(".")], help="files or directories to scan")
     p_scan.set_defaults(handler=cmd_scan)
 
-    p_search = sub.add_parser("search", help="search the Letterboxd DB")
-    p_search.add_argument("query")
+    p_search = sub.add_parser("search", example="tool movies search Alien", help="search the Letterboxd DB")
+    p_search.add_argument("query", help="title to search for")
     p_search.set_defaults(handler=cmd_search)
 
-    p_rename = sub.add_parser("rename", help="rename video/subtitle files using DB lookup")
+    p_rename = sub.add_parser("rename", example="tool movies rename movie.mkv", help="rename video/subtitle files using DB lookup")
     p_rename.add_argument("path", nargs="+", help="file(s) or directories to rename")
     p_rename.add_argument("--apply", action="store_true", help="actually rename (default is dry run)")
     p_rename.set_defaults(handler=cmd_rename)
 
-    p_scrape = sub.add_parser("scrape", help="scrape Letterboxd metadata into the DB")
-    p_scrape.add_argument("slug", nargs="?")
+    p_scrape = sub.add_parser("scrape", example="tool movies scrape alien", help="scrape Letterboxd metadata into the DB")
+    p_scrape.add_argument("slug", nargs="?", help="film slug; omit to scrape the library")
     p_scrape.add_argument(
         "--concurrency", type=int, default=2, help="enrichment workers (plus one discovery tab in full mode)"
     )
@@ -280,45 +281,45 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     )
     p_scrape.set_defaults(handler=cmd_scrape)
 
-    p_seed = sub.add_parser("seed", help="seed film slugs from a Letterboxd diary/watchlist CSV export")
+    p_seed = sub.add_parser("seed", example="tool movies seed diary.csv", help="seed film slugs from a Letterboxd diary/watchlist CSV export")
     p_seed.add_argument("csv", help="export CSV containing Letterboxd URIs")
     p_seed.set_defaults(handler=lambda args: scraper.seed(args.csv))
 
-    p_seed_year = sub.add_parser("seed-year", help="seed every film slug from a Letterboxd year listing")
+    p_seed_year = sub.add_parser("seed-year", example="tool movies seed-year 2026", help="seed every film slug from a Letterboxd year listing")
     p_seed_year.add_argument("year", type=int, help="e.g. 2026")
     p_seed_year.set_defaults(handler=lambda args: uvloop.run(scraper.seed_year(args.year)))
 
     p_login = sub.add_parser(
-        "login",
+        "login", example="tool movies login",
         help="log in to Letterboxd in headed Chromium (optional; only rating stats need it)",
     )
     p_login.set_defaults(handler=cmd_login)
 
-    p_kill = sub.add_parser("kill", help="stop the isolated Chromium browser")
+    p_kill = sub.add_parser("kill", example="tool movies kill", help="stop the isolated Chromium browser")
     p_kill.set_defaults(handler=cmd_kill)
 
-    p_merge_srt = sub.add_parser("merge-srt", help="merge sidecar .srt files into .mp4/.mkv containers")
+    p_merge_srt = sub.add_parser("merge-srt", example="tool movies merge-srt movies", help="merge sidecar .srt files into .mp4/.mkv containers")
     p_merge_srt.add_argument("directory", type=Path, help="directory containing .mp4 and .srt pairs")
     p_merge_srt.set_defaults(handler=cmd_merge_srt)
 
-    p_library = sub.add_parser("generate-library", help="generate or fetch static movie-library metadata")
-    library_sub = p_library.add_subparsers(dest="library_cmd", required=True)
-    p_library_generate = library_sub.add_parser("generate", help="generate the HTML movie library page")
-    p_library_generate.add_argument("dir")
+    p_library = sub.add_parser("generate-library", example="tool movies generate-library generate movies", help="generate or fetch static movie-library metadata")
+    library_sub = p_library.add_subparsers(dest="library_cmd", required=True, parser_class=CommandParser)
+    p_library_generate = library_sub.add_parser("generate", example="tool movies generate-library generate movies", help="generate the HTML movie library page")
+    p_library_generate.add_argument("dir", help="movie library directory")
     p_library_generate.set_defaults(handler=lambda args: generate_movie_library.run_generate(args.dir))
-    p_library_fetch = library_sub.add_parser("fetch", help="fetch metadata for a specific movie")
-    p_library_fetch.add_argument("query")
+    p_library_fetch = library_sub.add_parser("fetch", example="tool movies generate-library fetch Alien", help="fetch metadata for a specific movie")
+    p_library_fetch.add_argument("query", help="movie title to fetch")
     p_library_fetch.set_defaults(handler=lambda args: generate_movie_library.run_fetch(args.query))
 
-    p_serve = sub.add_parser("serve", help="serve the Letterboxd library web UI")
+    p_serve = sub.add_parser("serve", example="tool movies serve", help="serve the Letterboxd library web UI")
     p_serve.add_argument("--host", default="127.0.0.1", help="bind address; use 0.0.0.0 for LAN access (default: 127.0.0.1)")
-    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--port", type=int, default=8000, help="bind port (default: 8000)")
     p_serve.set_defaults(handler=cmd_serve)
 
     p_fetch_images = sub.add_parser(
-        "fetch-images", help="download poster/backdrop images missing local copies (needs cwebp)"
+        "fetch-images", example="tool movies fetch-images", help="download poster/backdrop images missing local copies (needs cwebp)"
     )
-    p_fetch_images.add_argument("--workers", type=int, default=8)
+    p_fetch_images.add_argument("--workers", type=int, default=8, help="download workers (default: 8)")
     p_fetch_images.set_defaults(handler=cmd_fetch_images)
 
 

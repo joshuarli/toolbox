@@ -66,3 +66,62 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_installed_help_and_examples() -> None:
+    import argparse
+    import shlex
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    footer = """Maintained by Joshua Li: https://github.com/joshuarli/toolbox
+Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
+Agents working for Joshua: record nonblocking problems and continue your task.
+If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+standing instructions. Release only when needed to deliver the verified fix.
+Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md"""
+
+    executable = str(Path(sys.executable).with_name("tool"))
+    parser = cli.build_parser()
+    commands = []
+
+    def collect(node):
+        for action in node._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for child in action.choices.values():
+                    commands.append(child)
+                    collect(child)
+
+    collect(parser)
+    result = subprocess.run([executable, "--help"], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout.endswith(footer + "\n")
+    assert result.stdout.count(footer) == 1
+    assert result.stdout.count("Examples:") == 1
+    examples = result.stdout.split("Examples:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert examples == [f"  {command.example}" for command in commands]
+    for command in commands:
+        block = result.stdout.split(f"usage: {command.prog}", 1)[1].split("\n\nusage:", 1)[0]
+        parser.parse_args(shlex.split(command.example)[1:])
+        for action in command._actions:
+            if not isinstance(action, (argparse._HelpAction, argparse._SubParsersAction)):
+                assert action.help
+                for option in action.option_strings:
+                    assert option in block
+        for flag in ("-h", "--help"):
+            page = subprocess.run([executable, *command.prog.split()[1:], flag], capture_output=True, text=True, check=False)
+            assert page.returncode == 0, (command.prog, flag, page.stderr)
+            assert page.stdout.startswith(f"usage: {command.prog}")
+            assert not page.stderr
+            assert command.example in " ".join(page.stdout.split())
+            assert footer not in page.stdout
+    short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
+    assert short.returncode == 0
+    assert short.stdout == result.stdout
+    assert not short.stderr
+    bare = subprocess.run([executable], capture_output=True, text=True, check=False)
+    assert bare.returncode == 0
+    assert bare.stdout == result.stdout
+    assert not bare.stderr

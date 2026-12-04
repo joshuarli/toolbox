@@ -21,7 +21,7 @@ uv pip install -e ~/d/shadowdriver/py
 
 Browser commands report how to do this if shadowdriver is missing. The rest of the toolbox, including local movie encoding, needs no extra setup.
 
-Run `uv run tool <name> --help` for options. Start with the [movie guide](docs/movies.md) or [disk guide](docs/sd.md).
+Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/sd.md).
 
 A normal `tool sd` run erases the selected whole disk. Movie encodes normally write beside their sources; destructive flags change that behavior.
 
