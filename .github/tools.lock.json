@@ -5,23 +5,23 @@
       "assets": {
         "aarch64-apple-darwin": {
           "name": "cpython-3.15.1-aarch64-apple-darwin.tar.xz",
-          "sha256": "0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3",
-          "size": 7383484
+          "sha256": "1afacadb4e010e824a78cbe6fa289f84ec0ffdffef228d5234a1704cbfc706f1",
+          "size": 7363232
         },
         "aarch64-unknown-linux-musl": {
           "name": "cpython-3.15.1-aarch64-unknown-linux-musl.tar.xz",
-          "sha256": "65b52a31486cebb76bb6272248813f856badc002734a538b0ef9aca76ac1be68",
-          "size": 8423892
+          "sha256": "440a1906b979b16eff521811d77f54f146ff427d1e1f8c99497a73d8f4a0f94d",
+          "size": 8403972
         },
         "x86_64-unknown-linux-musl": {
           "name": "cpython-3.15.1-x86_64-unknown-linux-musl.tar.xz",
-          "sha256": "ee00f50524ab7550bc5eff87a1516a47d54356a88485db766a5ffa008e6a3758",
-          "size": 9315228
+          "sha256": "cd45df116216a278a3a3e9cbb3e5f3be21f90dc8834729800fe9846d7b920c52",
+          "size": 9298056
         }
       },
       "product": "cpython",
       "repository": "laputa-systems/python-build",
-      "tag": "release-fdb098969e501918275485685ef4298b4c9fb8e3",
+      "tag": "release-eba18a204a0a33a6470be0469390eb7ff3583eeb",
       "version": "3.15.1"
     }
   }
