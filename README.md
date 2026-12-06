@@ -13,10 +13,10 @@ uv sync
 uv run tool --help
 ```
 
-Letterboxd browser commands (`scrape`, `seed-year`, `login`, and others) need shadowdriver, a private local package that is not installed by `uv sync`. If you have a shadowdriver checkout, install it into this environment:
+Letterboxd browser commands (`scrape`, `seed-year`, `login`, and others) need shadowdriver, which the `browser` extra installs at the locked version:
 
 ```sh
-uv pip install -e ~/d/shadowdriver/py
+uv sync --extra browser
 ```
 
 Browser commands report how to do this if shadowdriver is missing. The rest of the toolbox, including local movie encoding, needs no extra setup.

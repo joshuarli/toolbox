@@ -102,15 +102,6 @@ Next: 41
 - **Fix with:** lifecycle-concurrency
 - **Effort:** S
 
-### TOOL-38 · P4 · browser setup installs an unpinned shadowdriver checkout
-
-- **Area:** build · browser setup
-- **Where:** Makefile:16-20, AGENTS.md:18
-- **Problem:** Browser commands require a separately installed shadowdriver checkout, and make sync-py installs its current working tree without recording a verified revision. Browser behavior can change independently of the toolbox lockfile and differs across machines.
-- **Recommendation:** Record a verified shadowdriver revision and provide reproducible installation instructions for browser commands.
-- **Fix with:** single-source-of-truth
-- **Effort:** S
-
 ### TOOL-39 · P4 · no benchmark covers the outcomes toolbox's own code decides
 
 - **Area:** bench · coverage

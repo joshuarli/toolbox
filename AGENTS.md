@@ -15,7 +15,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - `make lint`: about 1s warm. `make test`: 283 tests, about 11s warm on macOS arm64 (272 passed, 10 skipped, 1 loudnorm failure with the usr-installed FFmpeg, 2026-12-04).
 - Host tools decide what runs. Skips name the missing FFmpeg encoder, filter, or device, or fio 3.42+. The usr-installed `~/.local/bin/ffmpeg` (ffmpeg-build `tools`) lacks loudnorm, ebur128, astats, zscale, tonemap, the null muxer and libx265 (ffmpeg-build FFB-6); put Homebrew's FFmpeg first (`PATH=/opt/homebrew/bin:$PATH`) to run them.
 - Linux: run `make lint` and `make test` in a Debian trixie container with uv 0.13.7, Python 3.15 and `ffmpeg`, with the checkout at `repos/toolbox`.
-- shadowdriver is not a declared dependency; browser commands need it installed separately with `make sync-py` (or `uv pip install -e <shadowdriver>/py`). `make sync-py` defaults to `~/d/shadowdriver/py`.
+- Browser commands need the `browser` extra, which pins shadowdriver from the stuff index: `make sync-py` (`uv sync --locked --extra browser`). `make test` runs without it; with it installed the same suite passes.
 - Boundaries and their guards:
   - CLI dispatch and exit codes 0, 2, 130: `tests/test_cli.py`; movie subcommand registration: `tests/movies/test_cli_paths.py`.
   - `sd` disk qualification and erase: `tests/test_sd.py`, `tests/test_sd_geometry.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio: `tests/test_fio_integration.py` (skips without fio 3.42+).
