@@ -106,11 +106,26 @@ wheels = [
 ]
 
 [[package]]
+name = "shadowdriver"
+version = "0.1.0"
+source = { registry = "https://pypi.17166969.xyz/current/simple/" }
+wheels = [
+    { url = "https://pypi.17166969.xyz/current/wheels/shadowdriver-0.1.0-cp315-abi3-macosx_11_0_arm64.whl", hash = "sha256:b6955f524bf94eb8941d07858ae17a619626d255d94f18a921d9fb4364cc78de" },
+    { url = "https://pypi.17166969.xyz/current/wheels/shadowdriver-0.1.0-cp315-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:4ffae85425a86b3e0f6e742185cbf47181d537fe79a6dd2a4437f93482c4fd97" },
+    { url = "https://pypi.17166969.xyz/current/wheels/shadowdriver-0.1.0-cp315-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b4e6d50b2a64ce2ec52a54f9bb81005655dd6f0c775e92712906ef467777cb73" },
+]
+
+[[package]]
 name = "tool"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "uvloop" },
+]
+
+[package.optional-dependencies]
+browser = [
+    { name = "shadowdriver" },
 ]
 
 [package.dev-dependencies]
@@ -124,7 +139,11 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "uvloop", specifier = ">=0.22.1" }]
+requires-dist = [
+    { name = "shadowdriver", marker = "extra == 'browser'", specifier = "==0.1.0" },
+    { name = "uvloop", specifier = ">=0.22.1" },
+]
+provides-extras = ["browser"]
 
 [package.metadata.requires-dev]
 dev = [

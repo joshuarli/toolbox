@@ -8,6 +8,12 @@ dependencies = [
     "uvloop>=0.22.1",
 ]
 
+[project.optional-dependencies]
+# Letterboxd browser commands drive Chromium through shadowdriver, published to the stuff index.
+browser = [
+    "shadowdriver==0.1.0",
+]
+
 [project.scripts]
 tool = "tool.cli:main"
 
