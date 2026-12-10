@@ -1,6 +1,9 @@
 import errno
 import os
+import signal
 import stat
+import subprocess
+import sys
 
 import pytest
 
@@ -37,6 +40,38 @@ def test_copy_failure_removes_only_created_output(monkeypatch, tmp_path):
     with pytest.raises(OSError, match="copy failed"):
         publish.copy_exclusive(staged, output)
     assert not output.exists()
+
+
+def test_killed_cross_device_copy_does_not_leave_final_path(tmp_path):
+    staged = tmp_path / "staged"
+    output = tmp_path / "output"
+    staged.write_bytes(b"original")
+    run = subprocess.run(
+        [sys.executable, "-c", """
+import errno
+import os
+import signal
+import sys
+from pathlib import Path
+from tool.movies import publish
+
+def cross_device(*args):
+    raise OSError(errno.EXDEV, "cross-device link")
+
+def killed_during_copy(source, target):
+    target.write(b"partial")
+    target.flush()
+    os.kill(os.getpid(), signal.SIGKILL)
+
+publish.os.link = cross_device
+publish.shutil.copyfileobj = killed_during_copy
+publish.publish_one(Path(sys.argv[1]), Path(sys.argv[2]))
+""", str(staged), str(output)],
+        check=False,
+    )
+    assert run.returncode == -signal.SIGKILL
+    assert not output.exists()
+    assert staged.read_bytes() == b"original"
 
 
 def test_remove_only_matching_identity(tmp_path):

@@ -8,7 +8,11 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 
 | Command | Use |
 |---|---|
-| `encode` | Encode with one of the listed HEVC presets; behavior and HDR/subtitle handling are in [movies-encoding.md](movies-encoding.md). |
+| `optimize` | Keep smaller output only if measured fidelity qualifies. Use `--in-place` to replace qualifying MP4s at their existing paths. |
+| `convert` | Write an Apple-native MP4, even if it grows. |
+| `inspect` | Report streams, color, chapters, and Apple delivery compatibility. |
+| `compare` | Measure sampled VMAF and compare container sizes. |
+| `encode` | Legacy manual presets. Use `optimize` or `convert` for normal work; see [movies-encoding.md](movies-encoding.md). |
 | `scan` | Audit video files for encode quality issues. Defaults to the current directory. |
 | `mkvtomp4` | Plan a remux of MKV files to MP4. Dry-run by default; `--apply` writes outputs. |
 | `loudnorm` | Normalize the first audio stream and write a sibling output when normalization is needed. |
@@ -24,7 +28,10 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 Examples:
 
 ```sh
-uv run tool movies encode hq ~/Movies/source.mkv
+uv run tool movies optimize ~/Movies
+uv run tool movies convert ~/Movies/source.mkv
+uv run tool movies inspect ~/Movies/source-converted.mp4
+uv run tool movies compare ~/Movies/source.mkv ~/Movies/source-converted.mp4
 uv run tool movies scan ~/Movies
 uv run tool movies mkvtomp4 ~/Movies/source.mkv
 uv run tool movies search "movie title"

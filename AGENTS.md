@@ -19,7 +19,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - Boundaries and their guards:
   - CLI dispatch and exit codes 0, 2, 130: `tests/test_cli.py`; movie subcommand registration: `tests/movies/test_cli_paths.py`.
   - `sd` disk qualification and erase: `tests/test_sd.py`, `tests/test_sd_geometry.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio: `tests/test_fio_integration.py` (skips without fio 3.42+).
-  - `movies encode` presets, publish and `--delete`/`--in-place`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
+  - Verified movie optimization, preservation, and idempotence: `tests/movies/test_verified_movie.py`; legacy `encode`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
   - Letterboxd SQLite schema and crawl state: `tests/movies/test_crawl_state.py`, `test_seed.py`, `test_scraper_*.py`; `serve` HTTP endpoints (`/`, `/api/movies`, `/api/search`, `/api/person`): `tests/movies/test_serve.py`; `fetch-images`: `test_fetch_images.py`.
 - Performance workload: none. Commands are bounded by FFmpeg, fio and remote APIs, not by toolbox code.
@@ -28,7 +28,8 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 ## Invariants
 
 - `sd` runs only on physical removable or external whole disks on macOS 26+; a full run erases the target and leaves it unmounted.
-- `movies encode --delete` requires its heuristic score gate; `--in-place` intentionally does not. Destructive modes stage on the destination filesystem, validate structure before publishing, and never unlink the source before its replacement is committed.
+- `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires the format and hardware validation but permits growth. Neither uses a metadata quality heuristic.
+- All movie encode modes validate structure before publishing. Destructive modes require measured fidelity and savings; in-place publication never vacates the source path. New outputs are published without overwriting existing paths or exposing partially copied bytes.
 - `rename` and `mkvtomp4` default to dry-run.
 
 ## Topic docs

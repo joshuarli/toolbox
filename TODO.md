@@ -12,24 +12,6 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-27 · P3 · in-place encode empties the original path while the source is renamed aside
-
-- **Area:** movies · encode
-- **Where:** src/tool/movies/encode.py:1576-1584, src/tool/movies/encode.py:1815-1853, src/tool/movies/publish.py:93-96
-- **Problem:** `_quarantine_source` renames the source to `.NAME.replacing-PID-NS`, verifies it, then `atomic_replace` (`os.replace`) installs the output. Between the two renames the original path is absent; a crash or SIGKILL there leaves only the hidden quarantine name with no recovery, and `os.replace` would overwrite any file another process created at the vacated name. Source bytes survive, so this is availability and recovery, not loss.
-- **Recommendation:** Hard-link the source to the quarantine name instead of renaming it (the original path stays populated), verify identity through the link, then `os.replace` the output onto the original path and unlink the quarantine link; fall back to the current path only where hard links are unsupported. Accept: a test that injects a failure between quarantine and replace and asserts the original path still holds the source.
-- **Fix with:** durable-state
-- **Effort:** M
-
-### TOOL-28 · P3 · copy fallback publishes a partial file under the final name on crash
-
-- **Area:** movies · publish
-- **Where:** src/tool/movies/publish.py:18-39, src/tool/movies/publish.py:42-53, tests/movies/test_mkvtomp4.py:290-318
-- **Problem:** When `os.link` fails (filesystems without hard links, such as exFAT external media), `copy_exclusive` opens the final output with O_EXCL and copies into it. Exceptions are cleaned up, but a SIGKILL, crash or power loss mid-copy leaves a truncated file at the final name, which a retry refuses as an existing output and a user can mistake for a finished encode. It also copies a file that is already on the destination filesystem a second time.
-- **Recommendation:** On macOS use `renamex_np(RENAME_EXCL)` (ctypes) or `rename` after an `O_EXCL` placeholder check to move the staged file into place atomically without clobbering; otherwise copy to a temporary sibling, fsync, and no-clobber rename. Accept: a test that kills a child process mid-publication on a no-hard-link fake and asserts no final-name file exists.
-- **Fix with:** durable-state
-- **Effort:** M
-
 ### TOOL-29 · P3 · merge-srt, loudnorm, rename and mkvtomp4 bypass the no-clobber publication helpers
 
 - **Area:** movies · file commands

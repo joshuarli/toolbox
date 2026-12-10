@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 needs_videotoolbox = pytest.mark.skipif(
     "hevc_videotoolbox" not in ffmpeg_names("-encoders"), reason="hevc_videotoolbox encoder not available"
 )
+needs_vmaf = pytest.mark.skipif("libvmaf" not in ffmpeg_names("-filters"), reason="libvmaf filter not available")
 needs_zscale = pytest.mark.skipif("zscale" not in ffmpeg_names("-filters"), reason="zscale filter not available")
 
 
@@ -357,38 +358,15 @@ class EncodingTests(unittest.TestCase):
         assert src.with_name("sdr-1280x720-encoded-hq.mp4").exists()
 
     @needs_videotoolbox
+    @needs_vmaf
     def test_delete_option_removes_source_after_better_temp_encode(self) -> None:
         src = self.copy_fixture(bloated_mpeg2_fixture())
 
-        result = self.encode("--delete", "--progress", "plain", "hq", str(src))
+        result = self.encode("--delete", "--progress", "plain", "uhq", str(src))
 
         assert "deleted source" in result.stdout
         assert not src.exists()
-        assert src.with_name("bloated-mpeg2-encoded-hq.mp4").exists()
-
-    def test_strictly_better_rejects_larger_output(self) -> None:
-        src_quality = encode.FileQuality(
-            score=80,
-            size_bytes=100,
-            video_bpp=0.04,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 1},
-            subtitle_codecs=[],
-        )
-        dst_quality = encode.FileQuality(
-            score=95,
-            size_bytes=120,
-            video_bpp=0.05,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 1},
-            subtitle_codecs=[],
-        )
-
-        with mock.patch.object(encode, "_file_quality", side_effect=[(src_quality, ""), (dst_quality, "")]):
-            better, reason = encode._strictly_better_output(Path("source.mp4"), Path("encoded.mp4"))
-
-        assert not better
-        assert "larger than source" in reason
+        assert src.with_name("bloated-mpeg2-encoded-uhq.mp4").exists()
 
     def test_build_command_maps_selected_audio_tracks(self) -> None:
         src = two_audio_fixture()
@@ -603,68 +581,6 @@ class EncodingTests(unittest.TestCase):
         assert err
         assert preexisting.read_bytes() == b"keep this file"
 
-    def test_strictly_better_allows_subrip_to_mov_text_conversion(self) -> None:
-        src_quality = encode.FileQuality(
-            score=40,
-            size_bytes=120,
-            video_bpp=0.08,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 1, "subtitle": 1},
-            subtitle_codecs=["subrip"],
-        )
-        dst_quality = encode.FileQuality(
-            score=80,
-            size_bytes=100,
-            video_bpp=0.04,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 1, "subtitle": 1},
-            subtitle_codecs=["mov_text"],
-        )
-
-        with mock.patch.object(encode, "_file_quality", side_effect=[(src_quality, ""), (dst_quality, "")]):
-            better, reason = encode._strictly_better_output(Path("source.mkv"), Path("encoded.mp4"))
-
-        assert better
-        assert "improved" in reason
-
-    def test_strictly_better_validates_selected_stream_counts(self) -> None:
-        src_quality = encode.FileQuality(
-            score=40,
-            size_bytes=120,
-            video_bpp=0.08,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 4, "subtitle": 3},
-            subtitle_codecs=["subrip", "subrip", "subrip"],
-        )
-        dst_quality = encode.FileQuality(
-            score=80,
-            size_bytes=100,
-            video_bpp=0.04,
-            flags=set(),
-            stream_counts={"video": 1, "audio": 2, "subtitle": 1},
-            subtitle_codecs=["mov_text"],
-        )
-
-        with mock.patch.object(encode, "_file_quality", side_effect=[(src_quality, ""), (dst_quality, "")]):
-            better, reason = encode._strictly_better_output(
-                Path("source.mkv"),
-                Path("encoded.mp4"),
-                selected_audio_count=2,
-                selected_subtitle_codecs=["subrip"],
-            )
-
-        assert better
-        assert "improved" in reason
-
-    def test_identical_file_is_not_strictly_better(self) -> None:
-        src = self.copy_fixture(sdr_fixture(), "source.mp4")
-        dst = self.copy_fixture(sdr_fixture(), "copy.mp4")
-
-        better, reason = encode._strictly_better_output(src, dst)
-
-        assert not better
-        assert "not greater" in reason
-
     def test_delete_cannot_be_combined_with_yes(self) -> None:
         src = self.copy_fixture(sdr_fixture())
 
@@ -699,16 +615,22 @@ class EncodingTests(unittest.TestCase):
         assert src.exists()
 
     @needs_videotoolbox
-    def test_in_place_replaces_source_preserving_name(self) -> None:
+    @needs_vmaf
+    def test_in_place_rejects_smaller_output_below_fidelity_floor(self) -> None:
         src = self.copy_fixture(sdr_fixture(), "clip.mp4")
+        original = src.read_bytes()
 
-        result = self.encode("--in-place", "--progress", "plain", "hq", str(src))
+        result = run(
+            [sys.executable, "-m", "tool", "movies", "encode", "--in-place", "--progress", "plain", "hq", str(src)],
+            cwd=ROOT, check=False,
+        )
 
-        assert "replaced in place" in result.stdout
-        assert src.exists()
+        assert result.returncode != 0
+        assert "missed fidelity policy" in result.stderr
+        assert src.read_bytes() == original
         assert not src.with_name("clip-encoded-hq.mp4").exists()
         video = stream(src, "video")
-        assert video["codec_name"] == "hevc"
+        assert video["codec_name"] == "h264"
 
     def test_tmp_dir_requires_delete_or_in_place(self) -> None:
         src = self.copy_fixture(sdr_fixture())
@@ -1234,18 +1156,19 @@ def test_delete_cli_aborts_on_colliding_batch_outputs(tmp_path: Path) -> None:
 
 
 @needs_videotoolbox
+@needs_vmaf
 def test_delete_noninteractive_preserves_all_supported_tracks(tmp_path: Path) -> None:
     src = tmp_path / "french-sub.mkv"
     shutil.copy2(FIXTURE_DIR / "french-sub-two-audio.mkv", src)
 
     result = run(
-        [sys.executable, "-m", "tool", "movies", "encode", "--delete", "--no-crop", "--progress", "plain", "hq", str(src)],
+        [sys.executable, "-m", "tool", "movies", "encode", "--delete", "--no-crop", "--progress", "plain", "uhq", str(src)],
         cwd=ROOT,
         check=False,
     )
 
     assert result.returncode == 0, result.stderr
-    out = tmp_path / "french-sub-encoded-hq.mp4"
+    out = tmp_path / "french-sub-encoded-uhq.mp4"
     assert out.exists()
     assert not src.exists()
     lanes = {(stream["codec_type"], stream["tags"].get("language")) for stream in ffprobe_json(out)["streams"]}
@@ -1272,23 +1195,27 @@ def test_delete_noninteractive_refuses_unsupported_subtitle_codecs(tmp_path: Pat
 
 
 @needs_videotoolbox
+@needs_vmaf
 def test_delete_keeps_source_when_publication_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     src = tmp_path / "bloated-mpeg2.mkv"
     shutil.copy2(FIXTURE_DIR / "bloated-mpeg2.mkv", src)
     original = src.read_bytes()
 
-    monkeypatch.setattr(encode, "publish_outputs", mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    publication = mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device"))
+    monkeypatch.setattr(encode, "publish_outputs", publication)
 
-    task = encode.prepare_task("hq", src, "abort", True, no_crop=True, delete_source=True)
+    task = encode.prepare_task("uhq", src, "abort", True, no_crop=True, delete_source=True)
     assert task is not None
-    ok = encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+    ok = encode.encode_task_delete(task, encode.PRESETS["uhq"], "abort")
 
     assert not ok
+    publication.assert_called_once()
     assert src.read_bytes() == original
-    assert not (tmp_path / "bloated-mpeg2-encoded-hq.mp4").exists()
+    assert not (tmp_path / "bloated-mpeg2-encoded-uhq.mp4").exists()
 
 
 @needs_videotoolbox
+@needs_vmaf
 def test_delete_keeps_source_when_publication_interrupted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     src = tmp_path / "bloated-mpeg2.mkv"
     shutil.copy2(FIXTURE_DIR / "bloated-mpeg2.mkv", src)
@@ -1296,13 +1223,13 @@ def test_delete_keeps_source_when_publication_interrupted(tmp_path: Path, monkey
 
     monkeypatch.setattr(encode, "publish_outputs", mock.Mock(side_effect=KeyboardInterrupt()))
 
-    task = encode.prepare_task("hq", src, "abort", True, no_crop=True, delete_source=True)
+    task = encode.prepare_task("uhq", src, "abort", True, no_crop=True, delete_source=True)
     assert task is not None
     with pytest.raises(KeyboardInterrupt):
-        encode.encode_task_delete(task, encode.PRESETS["hq"], "abort")
+        encode.encode_task_delete(task, encode.PRESETS["uhq"], "abort")
 
     assert src.read_bytes() == original
-    assert not (tmp_path / "bloated-mpeg2-encoded-hq.mp4").exists()
+    assert not (tmp_path / "bloated-mpeg2-encoded-uhq.mp4").exists()
 
 
 @needs_videotoolbox
@@ -1459,6 +1386,26 @@ def test_in_place_unlinks_original_with_matching_identity(tmp_path: Path, monkey
     assert ok
     assert src.read_bytes() == b"encoded replacement"
     assert not list(tmp_path.glob(".clip.mp4.replacing-*"))
+
+
+def test_in_place_source_is_still_at_original_path_when_replace_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"original")
+    task = _manual_task(src, src, _identity(src))
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    staged = staging / src.name
+    staged.write_bytes(b"encoded")
+    _mock_staged_encode(monkeypatch, staging, staged, [])
+
+    def interrupted(_staged, output, *_args):
+        assert output.exists()
+        assert output.read_bytes() == b"original"
+        raise OSError("interrupted before replace")
+
+    monkeypatch.setattr(encode, "atomic_replace", interrupted)
+    assert not encode.encode_task_in_place(task, encode.PRESETS["hq"], "abort")
+    assert src.read_bytes() == b"original"
 
 
 def test_in_place_refuses_source_changed_mid_flight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

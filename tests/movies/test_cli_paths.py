@@ -25,6 +25,10 @@ def test_cli_help_registers_expected_subcommands():
 
     assert result.returncode == 0
     for command in (
+        "optimize",
+        "convert",
+        "inspect",
+        "compare",
         "encode",
         "loudnorm",
         "scan",

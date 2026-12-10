@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tool.movies import probe
+from tool.movies import movie_quality, probe
 from tool.movies.crop import CropRect, detect_crop
 from tool.movies.publish import (
     atomic_replace,
@@ -99,16 +99,6 @@ class EncodeTask:
     crop: CropRect | None = None
     src_identity: tuple[int, int, int, int] | None = None
     selection_explicit: bool = False
-
-
-@dataclass(frozen=True)
-class FileQuality:
-    score: int
-    size_bytes: int
-    video_bpp: float
-    flags: set[str]
-    stream_counts: dict[str, int]
-    subtitle_codecs: list[str]
 
 
 LOSSLESS_MOV_TEXT_SUB_CODECS = {"subrip", "srt", "webvtt", "mov_text", "text", "ttml"}
@@ -977,7 +967,7 @@ def _check_source_quality(src: Path, info: probe.ProbeInfo, assume_yes: bool) ->
 
     v_info = analysis["video"]
     v_flags = analysis["video_flags"]
-    if "not_h265" in v_flags:
+    if info.first_video is not None and info.first_video.codec_name in {"h264", "vp8", "vp9", "av1"}:
         return True
 
     score, reasons = probe.quality_score(v_info, v_flags)
@@ -996,10 +986,6 @@ def _check_source_quality(src: Path, info: probe.ProbeInfo, assume_yes: bool) ->
     return False
 
 
-def _flag_keys(flags: list[str]) -> set[str]:
-    return {flag.split(":")[0] for flag in flags}
-
-
 def _stream_counts(info: probe.ProbeInfo) -> dict[str, int]:
     counts: dict[str, int] = {}
     for stream in info.streams:
@@ -1007,32 +993,6 @@ def _stream_counts(info: probe.ProbeInfo) -> dict[str, int]:
             continue
         counts[stream.codec_type] = counts.get(stream.codec_type, 0) + 1
     return counts
-
-
-def _file_quality(path: Path) -> tuple[FileQuality | None, str]:
-    try:
-        info = probe.with_estimated_bitrates(path, probe.ffprobe(path))
-    except (RuntimeError, subprocess.TimeoutExpired, FileNotFoundError) as e:
-        return None, str(e)
-
-    analysis = probe.analyze_info(path, info)
-    if "error" in analysis:
-        return None, str(analysis["error"])
-
-    video_flags = analysis["video_flags"]
-    audio_flags = analysis["audio_flags"]
-    score, _ = probe.quality_score(analysis["video"], video_flags)
-    return (
-        FileQuality(
-            score=score,
-            size_bytes=path.stat().st_size,
-            video_bpp=analysis["video"].get("bpp", 0.0),
-            flags=_flag_keys(video_flags + audio_flags),
-            stream_counts=_stream_counts(info),
-            subtitle_codecs=[stream.codec_name.lower() for stream in info.subtitle_streams],
-        ),
-        "",
-    )
 
 
 def _expected_mp4_subtitle_codecs(src_codecs: list[str]) -> list[str]:
@@ -1043,57 +1003,6 @@ def _expected_mp4_subtitle_codecs(src_codecs: list[str]) -> list[str]:
         else:
             expected.append(codec)
     return expected
-
-
-def _strictly_better_output(
-    src: Path,
-    dst: Path,
-    selected_audio_count: int | None = None,
-    selected_subtitle_codecs: list[str] | None = None,
-) -> tuple[bool, str]:
-    src_quality, src_error = _file_quality(src)
-    if src_quality is None:
-        return False, f"could not probe source quality: {src_error}"
-
-    dst_quality, dst_error = _file_quality(dst)
-    if dst_quality is None:
-        return False, f"could not probe encoded quality: {dst_error}"
-
-    src_counts = dict(src_quality.stream_counts)
-    if selected_audio_count is not None:
-        src_counts["audio"] = selected_audio_count
-    if selected_subtitle_codecs is not None:
-        src_counts["subtitle"] = len(selected_subtitle_codecs)
-    src_subtitle_codecs = (
-        selected_subtitle_codecs if selected_subtitle_codecs is not None else src_quality.subtitle_codecs
-    )
-
-    for stream_type, src_count in sorted(src_counts.items()):
-        dst_count = dst_quality.stream_counts.get(stream_type, 0)
-        if dst_count < src_count:
-            return False, f"encoded file has fewer {stream_type} streams ({dst_count} < {src_count})"
-
-    expected_subtitles = _expected_mp4_subtitle_codecs(src_subtitle_codecs)
-    if dst_quality.subtitle_codecs != expected_subtitles:
-        return False, (
-            "encoded file changed subtitle codecs "
-            f"(expected {', '.join(expected_subtitles) or 'none'}, "
-            f"got {', '.join(dst_quality.subtitle_codecs) or 'none'})"
-        )
-
-    new_flags = dst_quality.flags - src_quality.flags
-    if new_flags:
-        return False, f"encoded file introduced quality flags: {', '.join(sorted(new_flags))}"
-    if dst_quality.size_bytes > src_quality.size_bytes:
-        pct = (dst_quality.size_bytes - src_quality.size_bytes) / src_quality.size_bytes * 100
-        return False, f"encoded file is larger than source (+{pct:.1f}%)"
-    if src_quality.video_bpp and dst_quality.video_bpp > src_quality.video_bpp:
-        pct = (dst_quality.video_bpp - src_quality.video_bpp) / src_quality.video_bpp * 100
-        return False, f"encoded video BPP is higher than source (+{pct:.1f}%)"
-    if dst_quality.score <= src_quality.score:
-        return False, f"encoded quality score {dst_quality.score} is not greater than source score {src_quality.score}"
-
-    return True, f"quality score improved {src_quality.score} -> {dst_quality.score}"
 
 
 def _destructive_preflight_reason(
@@ -1184,8 +1093,8 @@ def _validate_output_structure(task: EncodeTask, preset: dict[str, Any], dst: Pa
         return False, f"could not probe encoded file: {e}"
 
     dst_video = dst_info.first_video
-    if dst_video is None:
-        return False, "encoded file has no video stream"
+    if dst_video is None or _stream_counts(dst_info).get("video") != 1:
+        return False, "encoded file must contain one video stream"
     if dst_video.codec_name.lower() != "hevc":
         return False, f"encoded video codec is {dst_video.codec_name!r}, expected 'hevc'"
 
@@ -1289,7 +1198,9 @@ def collect_sources(paths: list[Path]) -> list[Path]:
     for path in paths:
         if path.is_dir():
             candidates = sorted(
-                p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in probe.VIDEO_EXTENSIONS
+                p for p in path.rglob("*")
+                if p.is_file() and p.suffix.lower() in probe.VIDEO_EXTENSIONS
+                and not any(part.startswith((".movie-", ".movies-encode-", ".publishing-")) for part in p.relative_to(path).parts[:-1])
             )
         elif path.is_file():
             candidates = [path]
@@ -1455,37 +1366,17 @@ def _stage_encode(
         shutil.rmtree(staging, ignore_errors=True)
         return None
 
-    if mode != "plain":
-        structure_ok, structure_reason = _validate_output_structure(task, preset, staged_mp4)
-        if not structure_ok:
-            report_failure(
-                task.src,
-                "post-encode validation",
-                f"encoded file failed structural validation; source kept: {structure_reason}",
-                progress_display=progress_display,
-                label=label,
-            )
-            shutil.rmtree(staging, ignore_errors=True)
-            return None
-        if mode == "delete":
-            better, reason = _strictly_better_output(
-                task.src,
-                staged_mp4,
-                selected_audio_count=len(task.audio_streams),
-                selected_subtitle_codecs=[
-                    stream.codec_name.lower() for stream in _mp4_subtitle_streams(task.subtitle_streams)
-                ],
-            )
-            if not better:
-                report_failure(
-                    task.src,
-                    "post-encode validation",
-                    f"encoded file rejected; source kept: {reason}",
-                    progress_display=progress_display,
-                    label=label,
-                )
-                shutil.rmtree(staging, ignore_errors=True)
-                return None
+    structure_ok, structure_reason = _validate_output_structure(task, preset, staged_mp4)
+    if not structure_ok:
+        report_failure(
+            task.src,
+            "post-encode validation",
+            f"encoded file failed structural validation; source kept: {structure_reason}",
+            progress_display=progress_display,
+            label=label,
+        )
+        shutil.rmtree(staging, ignore_errors=True)
+        return None
 
     sidecars_ok, sidecar_err, staged_sidecars = extract_subtitle_sidecars(
         task.src, task.dst, task.subtitle_streams, stage_dir=staging
@@ -1502,7 +1393,25 @@ def _stage_encode(
         shutil.rmtree(staging, ignore_errors=True)
         return None
 
-    for artifact in (staged_mp4, *staged_sidecars):
+    artifacts = (staged_mp4, *staged_sidecars)
+    if mode != "plain":
+        try:
+            if not movie_quality.accepts_size(task.src.stat().st_size, sum(path.stat().st_size for path in artifacts)):
+                raise RuntimeError("output does not save at least 10%")
+            source_video, output_video = task.info.first_video, probe.ffprobe(staged_mp4).first_video
+            if source_video is None or output_video is None:
+                raise RuntimeError("no comparable video tracks")
+            model, _, fidelity = movie_quality.compare_samples(
+                task.src.resolve(), source_video, staged_mp4.resolve(), output_video, task.duration, staging.resolve(),
+            )
+            if not fidelity.qualifies:
+                raise RuntimeError(f"{model.name} mean={fidelity.mean:.2f}, p5={fidelity.fifth_percentile:.2f} missed fidelity policy")
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            report_failure(task.src, "post-encode validation", f"encoded file rejected; source kept: {e}", progress_display=progress_display, label=label)
+            shutil.rmtree(staging, ignore_errors=True)
+            return None
+
+    for artifact in artifacts:
         try:
             fsync_file(artifact)
         except OSError as e:
@@ -1786,85 +1695,19 @@ def encode_task_in_place(
         )
         return False
 
-    src_sz: int | None = None
+    src_sz = task.src_identity[3] if task.src_identity is not None else None
     try:
-        src_sz = task.src.stat().st_size
-    except OSError:
-        pass
-    quarantine, quarantine_error = _quarantine_source(task)
-    if quarantine is None:
-        for output, identity in published_sidecars:
-            remove_if_same_identity(output, identity)
-        report_failure(
-            task.src,
-            "source replacement",
-            f"could not move the source aside for verification: {quarantine_error}; source kept at "
-            f"{task.src}. Encoded file kept at {staged_mp4}",
-            progress_display=progress_display,
-            label=label,
-        )
-        return False
-    verification_failure = _quarantine_verification(task, quarantine)
-    if verification_failure is not None:
-        try:
-            _restore_quarantine(quarantine, task.src)
-        except OSError as e:
-            report_failure(
-                task.src,
-                "source replacement",
-                f"{verification_failure} and the original could not be put back: {e}; "
-                f"original preserved at {quarantine}. Encoded file kept at {staged_mp4}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
-        for output, identity in published_sidecars:
-            remove_if_same_identity(output, identity)
-        report_failure(
-            task.src,
-            "source replacement",
-            f"{verification_failure}; refusing to replace it. Encoded file kept at {staged_mp4}",
-            progress_display=progress_display,
-            label=label,
-        )
-        return False
-    try:
-        atomic_replace(staged_mp4, task.dst)
+        atomic_replace(staged_mp4, task.dst, task.src_identity)
     except OSError as e:
-        try:
-            _restore_quarantine(quarantine, task.src)
-        except OSError as restore_error:
-            report_failure(
-                task.src,
-                "final move",
-                f"could not atomically replace {task.dst}: {e}; the original could not be put back "
-                f"either ({restore_error}); original preserved at {quarantine}. Encoded file kept at {staged_mp4}",
-                progress_display=progress_display,
-                label=label,
-            )
-            return False
         for output, identity in published_sidecars:
             remove_if_same_identity(output, identity)
         report_failure(
             task.src,
             "final move",
-            f"could not atomically replace {task.dst}: {e}; source restored. Encoded file kept at {staged_mp4}",
+            f"could not atomically replace {task.dst}: {e}; source kept. Encoded file kept at {staged_mp4}",
             progress_display=progress_display,
             label=label,
         )
-        return False
-    try:
-        quarantine.unlink()
-    except OSError as e:
-        report_failure(
-            task.src,
-            "source replacement",
-            f"replaced {task.dst} but the original could not be removed: {e}; "
-            f"original preserved at {quarantine}",
-            progress_display=progress_display,
-            label=label,
-        )
-        shutil.rmtree(staging, ignore_errors=True)
         return False
     try:
         fsync_directory(task.src.parent)
@@ -1970,13 +1813,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--delete",
         action="store_true",
-        help="encode to a temporary directory, then delete the source only if the output probes strictly better",
+        help="delete the source only after structural, fidelity and savings checks",
     )
     parser.add_argument(
         "--in-place",
         dest="in_place",
         action="store_true",
-        help="encode to a temporary file and replace the source MP4 in place on successful encode, preserving the original path",
+        help="replace the source MP4 only after structural, fidelity and savings checks",
     )
     parser.add_argument(
         "--tmp-dir",

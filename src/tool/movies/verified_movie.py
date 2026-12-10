@@ -1,0 +1,397 @@
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from tool.movies import movie_quality as quality
+from tool.movies import probe
+from tool.movies.encode import collect_sources
+from tool.movies.publish import (
+    atomic_replace,
+    fsync_directory,
+    fsync_file,
+    publish_outputs,
+    remove_if_same_identity,
+    source_identity,
+)
+
+OPTIMIZER_TAG = "toolbox_optimizer"
+OPTIMIZER_POLICY = "vmaf-95-90-savings-10-v1"
+AAC_COPY_PROFILES = {"LC", "HE-AAC", "HE-AACv2"}
+AUDIO_COPY_CODECS = {"ac3", "eac3", "alac", "mp3"}
+
+
+@dataclass(frozen=True)
+class Movie:
+    path: Path
+    info: probe.ProbeInfo
+    video: probe.ProbeStream
+
+    @classmethod
+    def read(cls, path: Path) -> Movie:
+        info = probe.ffprobe(path)
+        video = info.first_video
+        if video is None:
+            raise RuntimeError("no video track")
+        return cls(path, info, video)
+
+    @property
+    def duration(self) -> float:
+        return duration(self.video) or self.info.format.duration
+
+    @property
+    def delivery_video(self) -> bool:
+        return (
+            "mp4" in str(self.info.format.get("format_name")).split(",")
+            and str(self.info.format.raw.get("tags", {}).get("major_brand")) != "qt  "
+            and self.video.codec_name == "hevc"
+            and self.video.profile == "Main 10"
+            and self.video.pix_fmt == "yuv420p10le"
+            and self.video.get("codec_tag_string") == "hvc1"
+            and not quality.deinterlace(self.video)
+        )
+
+    @property
+    def delivery(self) -> bool:
+        return (
+            self.delivery_video
+            and all(
+                track.index == self.video.index or track.codec_type in {"audio", "subtitle"} or self.is_chapter_track(track)
+                for track in self.info.streams
+            )
+            and all(copy_audio(track) for track in self.info.audio_streams)
+            and all(track.codec_name == "mov_text" for track in self.info.subtitle_streams)
+        )
+
+    def is_chapter_track(self, track: probe.ProbeStream) -> bool:
+        return (
+            bool(self.info.raw.get("chapters"))
+            and track.codec_type == "data" and track.codec_name == "bin_data"
+            and track.get("codec_tag_string") == "text"
+            and track.tags.get("handler_name") in {"SubtitleHandler", "ChapterHandler"}
+        )
+
+    @property
+    def chapters(self) -> list[tuple[float, float, str]]:
+        return [
+            (float(chapter["start_time"]), float(chapter["end_time"]), str(chapter.get("tags", {}).get("title", "")))
+            for chapter in self.info.raw.get("chapters", [])
+        ]
+
+
+def duration(stream: probe.ProbeStream) -> float:
+    value = stream.get("duration") or stream.tags.get("DURATION")
+    if value in (None, "N/A"):
+        return 0.0
+    parts = str(value).split(":")
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    return float(parts[0])
+
+
+def copy_audio(track: probe.ProbeStream) -> bool:
+    return track.codec_name in AUDIO_COPY_CODECS or (track.codec_name == "aac" and track.profile in AAC_COPY_PROFILES)
+
+
+def hardware_decoder(directory: Path) -> Path:
+    if sys.platform != "darwin":
+        raise RuntimeError("Apple VideoToolbox requires macOS")
+    helper = directory / "hardware-decode"
+    if not helper.is_file():
+        quality.run([
+            "swiftc", "-swift-version", "6", "-parse-as-library", "-O",
+            str(Path(__file__).with_name("hardware_decode.swift")), "-o", str(helper),
+        ])
+    return helper
+
+
+def hardware_decode(path: Path, directory: Path) -> None:
+    quality.run([str(hardware_decoder(directory)), str(path)])
+
+
+def display_metadata(video: probe.ProbeStream) -> list[object]:
+    return [
+        data for data in video.raw.get("side_data_list", [])
+        if data.get("side_data_type") in {"Display Matrix", "Stereo 3D", "Spherical Mapping", "ICC profile"}
+    ]
+
+
+def color_metadata(movie: Movie) -> list[dict[str, object]]:
+    if movie.video.color_transfer not in probe.HDR_TRANSFERS:
+        return []
+    frames = json.loads(quality.run([
+        "ffprobe", "-v", "error", "-select_streams", str(movie.video.index), "-read_intervals", "%+#32",
+        "-show_frames", "-show_entries", "frame=side_data_list", "-of", "json", str(movie.path),
+    ]))["frames"]
+    types = {"Mastering display metadata", "Content light level metadata"}
+    unique = {}
+    for data in (item for frame in frames for item in frame.get("side_data_list", [])):
+        kind = data.get("side_data_type", "")
+        if "2094" in kind or "Dolby Vision" in kind:
+            raise RuntimeError(f"cannot preserve dynamic HDR metadata: {kind}")
+        if kind in types:
+            unique[json.dumps(data, sort_keys=True)] = data
+    return [unique[key] for key in sorted(unique)]
+
+
+def streams_for(movie: Movie) -> tuple[list[probe.ProbeStream], list[probe.ProbeStream]]:
+    embedded: list[probe.ProbeStream] = []
+    external: list[probe.ProbeStream] = []
+    for track in movie.info.streams:
+        if track.index == movie.video.index or track.codec_type == "audio" or movie.is_chapter_track(track):
+            continue
+        if track.codec_type == "subtitle" and track.codec_name == "mov_text":
+            embedded.append(track)
+        elif track.codec_type in {"subtitle", "attachment"}:
+            external.append(track)
+        else:
+            raise RuntimeError(f"cannot preserve track {track.index} ({track.codec_type}/{track.codec_name})")
+    return embedded, external
+
+
+def encode_full(movie: Movie, embedded: list[probe.ProbeStream], chosen: int, output: Path, *, optimize: bool) -> None:
+    video = movie.video
+    command = [
+        *quality.FFMPEG, "-noautorotate", "-i", str(movie.path), "-map", f"0:{video.index}", *quality.VIDEO_ENCODER,
+        "-q:v", str(chosen), "-vf", quality.video_filter(video, "p010le"), "-fps_mode", "passthrough",
+        "-enc_time_base:v", "demux", "-video_track_timescale", "90000", *quality.color_args(video),
+    ]
+    for index, track in enumerate(movie.info.audio_streams):
+        command += ["-map", f"0:{track.index}", f"-c:a:{index}", "copy" if copy_audio(track) else "aac_at"]
+        if not copy_audio(track):
+            command += [f"-b:a:{index}", probe.target_audio_bitrate(track.channels, track.bit_rate // 1000)]
+        command += [f"-disposition:a:{index}", disposition(track)]
+    for index, track in enumerate(embedded):
+        command += ["-map", f"0:{track.index}", f"-c:s:{index}", "copy", f"-disposition:s:{index}", disposition(track)]
+    command += [
+        "-map_chapters", "0", "-metadata", f"{OPTIMIZER_TAG}={OPTIMIZER_POLICY if optimize else ''}",
+        "-movflags", "+faststart+use_metadata_tags", str(output),
+    ]
+    quality.run(command)
+
+
+def disposition(track: probe.ProbeStream) -> str:
+    return "+".join(key for key, set_flag in track.disposition.items() if set_flag) or "0"
+
+
+def language(track: probe.ProbeStream) -> str:
+    return str(track.tags.get("language", "und")).lower()
+
+
+def validate_tracks(expected: list[tuple[probe.ProbeStream, str]], actual: list[probe.ProbeStream]) -> None:
+    if len(expected) != len(actual):
+        raise RuntimeError(f"output has {len(actual)} tracks, expected {len(expected)}")
+    for (source, codec), output in zip(expected, actual, strict=True):
+        if (
+            (output.codec_type, output.codec_name, language(output), output.channels)
+            != (source.codec_type, codec, language(source), source.channels)
+            or (output.get("extradata_size") != source.get("extradata_size") and source.codec_type == "attachment")
+        ):
+            raise RuntimeError(f"output did not preserve track {source.index} ({source.codec_type}/{codec}/{language(source)})")
+        if any(not output.disposition.get(key) for key, flag in source.disposition.items() if flag):
+            raise RuntimeError(f"output did not preserve disposition of track {source.index}")
+        if (original := duration(source)) and (encoded := duration(output)) and abs(original - encoded) > 0.15:
+            raise RuntimeError(f"output did not preserve duration of track {source.index}")
+
+
+def presentation_times(movie: Movie) -> list[float]:
+    packets = quality.run([
+        "ffprobe", "-v", "error", "-select_streams", str(movie.video.index), "-show_entries", "packet=pts_time",
+        "-of", "csv=p=0", str(movie.path),
+    ])
+    times = sorted(float(row.split(",", 1)[0]) for row in packets.splitlines() if row and not row.startswith("N/A"))
+    if not times:
+        raise RuntimeError(f"no video presentation timestamps: {movie.path}")
+    start = times[0]
+    return [timestamp - start for timestamp in times]
+
+
+def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], directory: Path) -> None:
+    source, encoded = movie.video, output.video
+    if not output.delivery:
+        raise RuntimeError("output is not HEVC Main 10 hvc1 MP4 with supported tracks")
+    if (source.width, source.height) != (encoded.width, encoded.height):
+        raise RuntimeError("output changed video resolution")
+    if source.get("sample_aspect_ratio", "1:1") != encoded.get("sample_aspect_ratio", "1:1"):
+        raise RuntimeError("output changed video sample aspect ratio")
+    if not math.isclose(quality.fps(source), quality.fps(encoded), rel_tol=0.002):
+        raise RuntimeError("output changed video cadence")
+    if not math.isclose(movie.duration, output.duration, abs_tol=max(0.1, 2 / quality.fps(source))):
+        raise RuntimeError("output changed video duration")
+    if (
+        any(quality.color_tags(encoded).get(field) != value for field, value in quality.color_tags(source).items())
+        or display_metadata(source) != display_metadata(encoded)
+        or color_metadata(movie) != color_metadata(output)
+    ):
+        raise RuntimeError("output changed video color or display metadata")
+    validate_tracks(
+        [(track, track.codec_name if copy_audio(track) else "aac") for track in movie.info.audio_streams],
+        output.info.audio_streams,
+    )
+    validate_tracks([(track, "mov_text") for track in embedded], output.info.subtitle_streams)
+    original_chapters, encoded_chapters = movie.chapters, output.chapters
+    if len(original_chapters) != len(encoded_chapters) or any(
+        abs(start - encoded_start) > 0.002 or abs(end - encoded_end) > 0.002 or title != encoded_title
+        for (start, end, title), (encoded_start, encoded_end, encoded_title)
+        in zip(original_chapters, encoded_chapters, strict=True)
+    ):
+        raise RuntimeError("output did not preserve chapters")
+    original_times, encoded_times = presentation_times(movie), presentation_times(output)
+    if len(original_times) != len(encoded_times) or any(
+        abs(original - final) > 0.002
+        for original, final in zip(original_times, encoded_times, strict=True)
+    ):
+        raise RuntimeError("output changed the video frame count or presentation timestamps")
+    hardware_decode(output.path, directory)
+    quality.run([*quality.FFMPEG, "-hwaccel", "videotoolbox", "-i", str(output.path), "-map", "0:v", "-map", "0:a?", "-f", "null", "-"])
+
+
+def encode_sidecar(movie: Movie, external: list[probe.ProbeStream], sidecar: Path) -> None:
+    command = [*quality.FFMPEG, "-i", str(movie.path)]
+    for track in external:
+        command += ["-map", f"0:{track.index}"]
+    quality.run([*command, "-map_chapters", "-1", "-c", "copy", "-f", "matroska", str(sidecar)])
+    validate_tracks([(track, track.codec_name) for track in external], probe.ffprobe(sidecar).streams)
+
+
+def optimize_file(
+    movie: Movie, directory: Path, output: Path, embedded: list[probe.ProbeStream],
+    external_size: int, source_size: int,
+) -> bool:
+    model = quality.Model.select(movie.video)
+    search_scenes, holdout_scenes = quality.scenes(movie.duration, quality.fps(movie.video))
+    search_reference = quality.reel(movie.path, movie.video, search_scenes, directory, "search")
+    candidates = quality.search(lambda parameter: quality.evaluate_candidate(search_reference, model, directory, parameter))
+    search_reference.path.unlink()
+    if not candidates:
+        print(f"{movie.path}: no sampled setting met the VMAF policy ({model.name}); kept original")
+        return False
+    reference = quality.reel(movie.path, movie.video, holdout_scenes, directory, "holdout")
+    for candidate in candidates[:quality.FULL_ATTEMPTS]:
+        encode_full(movie, embedded, candidate.quality, output, optimize=True)
+        output_size = output.stat().st_size + external_size
+        if not quality.accepts_size(source_size, output_size):
+            print(f"{movie.path}: q={candidate.quality} did not save 10%; trying next qualifying setting if available")
+            continue
+        encoded = Movie.read(output)
+        distorted = quality.reel(output, encoded.video, holdout_scenes, directory, "actual")
+        fidelity = quality.score_reels(distorted, reference, model, directory)
+        distorted.path.unlink()
+        print(
+            f"{movie.path}: q={candidate.quality}, {model.name} holdout mean={fidelity.mean:.2f}, "
+            f"p5={fidelity.fifth_percentile:.2f}, savings={(1 - output_size / source_size):.1%}"
+        )
+        if fidelity.qualifies:
+            return True
+    print(f"{movie.path}: no final encode met both gates; kept original")
+    return False
+
+
+def process(path: Path, helper_dir: Path, *, optimize: bool, in_place: bool) -> None:
+    if in_place and (path.is_symlink() or path.suffix.lower() != ".mp4"):
+        print(f"{path}: in-place requires a regular .mp4 path; kept original")
+        return
+    path = path.resolve()
+    identity = source_identity(path)
+    movie = Movie.read(path)
+    tags = movie.info.format.raw.get("tags", {})
+    if movie.delivery and (not optimize or tags.get(OPTIMIZER_TAG) == OPTIMIZER_POLICY):
+        hardware_decode(path, helper_dir)
+        print(f"{path}: already {'optimized' if optimize else 'in delivery format'}")
+        return
+    suffix = "optimized" if optimize else "converted"
+    destination = path if in_place else path.with_name(f"{path.stem}-{suffix}.mp4")
+    if not in_place and os.path.lexists(destination):
+        print(f"{path}: destination exists; kept original: {destination}")
+        return
+    if (
+        quality.fps(movie.video) <= 0
+        or not math.isfinite(movie.duration)
+        or movie.duration <= 0
+        or movie.video.pix_fmt not in {"yuv420p", "yuvj420p", "yuv420p10le", "p010le", "nv12"}
+    ):
+        raise RuntimeError("source needs a known cadence, duration and 8- or 10-bit 4:2:0 video")
+    if any("DOVI" in str(item.get("side_data_type")) for item in movie.video.raw.get("side_data_list", [])):
+        raise RuntimeError("cannot preserve Dolby Vision")
+    embedded, external = streams_for(movie)
+    with tempfile.TemporaryDirectory(prefix=".movie-", dir=path.parent) as workspace:
+        directory = Path(workspace)
+        staged = directory / destination.name
+        pairs: list[tuple[Path, Path]] = []
+        sidecar_size = 0
+        if external:
+            sidecar = staged.with_suffix(".mks")
+            encode_sidecar(movie, external, sidecar)
+            sidecar_size = sidecar.stat().st_size
+            pairs.append((sidecar, destination.with_suffix(".mks")))
+        if optimize:
+            if not optimize_file(movie, directory, staged, embedded, sidecar_size, identity[3]):
+                return
+        else:
+            encode_full(movie, embedded, quality.QUALITIES[-1], staged, optimize=False)
+        validate(movie, Movie.read(staged), embedded, helper_dir)
+        if source_identity(path) != identity:
+            raise RuntimeError("source changed before publication")
+        if not in_place:
+            pairs.append((staged, destination))
+        for artifact, _ in pairs:
+            fsync_file(artifact)
+        published = publish_outputs(pairs)
+        if in_place:
+            try:
+                if published:
+                    fsync_directory(path.parent)
+                atomic_replace(staged, destination, identity)
+            except OSError:
+                for artifact, inode in reversed(published):
+                    remove_if_same_identity(artifact, inode)
+                raise
+        fsync_directory(path.parent)
+    print(f"{path}: wrote {destination}" + (f" and {destination.with_suffix('.mks')}" if external else ""))
+
+
+def process_paths(paths: list[Path], *, optimize: bool, in_place: bool = False) -> None:
+    sources = collect_sources(paths)
+    if not sources:
+        raise SystemExit("No input files found.")
+    failed = False
+    with tempfile.TemporaryDirectory(prefix="tool-movies-") as workspace:
+        for path in sources:
+            try:
+                process(path, Path(workspace), optimize=optimize, in_place=in_place)
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                print(f"{path}: {error}", file=sys.stderr)
+                failed = True
+    if failed:
+        raise SystemExit(1)
+
+
+def inspect(path: Path) -> None:
+    movie = Movie.read(path.resolve())
+    print(json.dumps(movie.info.raw, indent=2))
+    if movie.delivery:
+        with tempfile.TemporaryDirectory(prefix="tool-movies-") as workspace:
+            hardware_decode(movie.path, Path(workspace))
+        print("Delivery format: yes; required VideoToolbox hardware decode: passed")
+    else:
+        print("Delivery format: no")
+
+
+def compare(original: Path, candidate: Path) -> None:
+    source, output = Movie.read(original.resolve()), Movie.read(candidate.resolve())
+    if not math.isclose(source.duration, output.duration, abs_tol=0.1):
+        raise RuntimeError("cannot compare movies of different durations")
+    with tempfile.TemporaryDirectory(prefix="tool-compare-") as workspace:
+        model, frames, fidelity = quality.compare_samples(
+            source.path, source.video, output.path, output.video, source.duration, Path(workspace),
+        )
+    size = source.path.stat().st_size
+    result_size = output.path.stat().st_size
+    print(
+        f"{model.name}, {frames} sampled frames: mean={fidelity.mean:.2f}, p5={fidelity.fifth_percentile:.2f}; "
+        f"video containers {size} -> {result_size} bytes ({1 - result_size / size:.1%} savings)"
+    )

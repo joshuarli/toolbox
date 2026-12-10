@@ -262,7 +262,7 @@ def is_image_video_stream(stream: ProbeStream) -> bool:
 
 def ffprobe_json(path: Path) -> dict[str, Any]:
     r = subprocess.run(
-        ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+        ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", "-show_chapters", str(path)],
         capture_output=True,
         text=True,
         timeout=30,

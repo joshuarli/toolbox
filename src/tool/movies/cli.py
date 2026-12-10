@@ -15,6 +15,7 @@ from tool.movies import (
     scan_encodes,
     scraper,
     serve,
+    verified_movie,
 )
 from tool.movies.rename import apply_rename, collect_media, propose_rename
 from tool.movies.search import (
@@ -135,6 +136,20 @@ def cmd_encode(args: argparse.Namespace) -> None:
         args.parser.error(str(e))
 
 
+def cmd_verified(args: argparse.Namespace) -> None:
+    try:
+        if args.movies_cmd == "inspect":
+            verified_movie.inspect(args.path)
+        elif args.movies_cmd == "compare":
+            verified_movie.compare(args.original, args.candidate)
+        else:
+            verified_movie.process_paths(
+                args.paths, optimize=args.movies_cmd == "optimize", in_place=getattr(args, "in_place", False),
+            )
+    except (OSError, RuntimeError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+
+
 def cmd_loudnorm(args: argparse.Namespace) -> None:
     for file in args.file:
         loudnorm.normalize(file)
@@ -188,7 +203,7 @@ def cmd_merge_srt(args: argparse.Namespace) -> None:
 def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
     p = sub.add_parser(
         "encode", example="tool movies encode hq movie.mkv",
-        help="encode files with Apple-friendly HEVC/AAC presets",
+        help="legacy preset encoder; use optimize or convert for verified output",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("preset", choices=encode.PRESETS.keys(), help="encoding preset")
@@ -213,18 +228,18 @@ def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
     p.add_argument(
         "--delete",
         action="store_true",
-        help="encode to a temporary directory, then delete the source only if the output probes strictly better",
+        help="delete the source only after structural, fidelity and savings checks",
     )
     p.add_argument(
         "--in-place",
         dest="in_place",
         action="store_true",
-        help="encode to a temporary file and replace the source MP4 in place on successful encode, preserving the original path",
+        help="replace the source MP4 only after structural, fidelity and savings checks",
     )
     p.add_argument(
         "--tmp-dir",
         type=Path,
-        help="scratch directory for --delete/--in-place temporary encodes; defaults to the system temp directory",
+        help="scratch directory for destructive encodes; defaults to staging beside the destination",
     )
     p.add_argument(
         "--progress",
@@ -238,6 +253,28 @@ def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
 def configure_parser(parser: argparse.ArgumentParser) -> None:
     parser.description = "Encode/audit video files and manage a Letterboxd-backed movie library. MOVIES_DATA_DIR overrides the movie data directory."
     sub = parser.add_subparsers(dest="movies_cmd", required=True, parser_class=CommandParser)
+
+    p_optimize = sub.add_parser(
+        "optimize", example="tool movies optimize ~/Movies", help="save space only after measuring output fidelity",
+    )
+    p_optimize.add_argument("paths", nargs="+", type=Path, help="movie files or directories")
+    p_optimize.add_argument("--in-place", action="store_true", help="replace verified MP4 inputs instead of writing siblings")
+    p_optimize.set_defaults(handler=cmd_verified)
+
+    p_convert = sub.add_parser(
+        "convert", example="tool movies convert movie.mkv", help="make a hardware-validated Apple-native MP4; permits growth",
+    )
+    p_convert.add_argument("paths", nargs="+", type=Path, help="movie files or directories")
+    p_convert.set_defaults(handler=cmd_verified)
+
+    p_inspect = sub.add_parser("inspect", example="tool movies inspect movie.mp4", help="report tracks, color and Apple delivery compatibility")
+    p_inspect.add_argument("path", type=Path, help="movie file")
+    p_inspect.set_defaults(handler=cmd_verified)
+
+    p_compare = sub.add_parser("compare", example="tool movies compare original.mp4 optimized.mp4", help="measure sampled VMAF and size")
+    p_compare.add_argument("original", type=Path, help="reference movie")
+    p_compare.add_argument("candidate", type=Path, help="movie to score against the reference")
+    p_compare.set_defaults(handler=cmd_verified)
 
     _add_encode_parser(sub)
 
