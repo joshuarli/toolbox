@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 import sys
 from itertools import pairwise
 from pathlib import Path
@@ -18,17 +19,23 @@ needs_videotoolbox = pytest.mark.skipif(
 needs_vmaf = pytest.mark.skipif("libvmaf" not in ffmpeg_names("-filters"), reason="libvmaf filter not available")
 
 
-def test_search_uses_measured_fidelity_and_size():
+def test_search_uses_measured_fidelity_and_size(tmp_path):
+    encoded = []
     evaluations = []
+    sizes = {48: 90, 62: 100, 76: 80, 88: 130, 95: 100, 100: 140}
+    scores = {48: (94, 92), 76: (97, 89), 95: (98, 90)}
 
-    def evaluate(parameter):
-        evaluations.append(parameter)
-        sizes = {48: 90, 62: 120, 76: 80, 88: 130, 95: 100, 100: 140}
-        scores = {48: (94, 92), 76: (97, 89), 95: (95, 90)}
-        return quality.Candidate(parameter, sizes[parameter], quality.Fidelity(*scores.get(parameter, (97, 93))))
+    def encode(parameter):
+        encoded.append(parameter)
+        return quality.Candidate(parameter, sizes[parameter], tmp_path / str(parameter))
 
-    assert [candidate.quality for candidate in quality.search(evaluate)] == [95, 62, 88, 100]
-    assert evaluations == list(quality.QUALITIES)
+    def evaluate(candidate):
+        evaluations.append(candidate.quality)
+        return quality.Fidelity(*scores.get(candidate.quality, (97, 93)))
+
+    assert quality.search(encode, evaluate, workers=1) == [95, 62]
+    assert encoded == list(quality.QUALITIES)
+    assert evaluations == [76, 48, 62, 95]
 
 
 def test_size_and_frame_tail_policy():
@@ -91,23 +98,24 @@ def test_actual_final_bytes_and_holdout_gate_in_place(tmp_path, monkeypatch, fir
         tail = first_p5 if len(encoded) == 1 else 90
         return quality.Fidelity(96, tail)
 
-    def evaluate(reference, model, directory, parameter):
+    def encode_candidate(reference, directory, parameter):
         evaluated.append(parameter)
-        return quality.Candidate(parameter, parameter, quality.Fidelity(100, 100))
+        return quality.Candidate(parameter, parameter, directory / str(parameter))
 
     def encode_full(movie, embedded, parameter, output, *, optimize):
         encoded.append(parameter)
         output.write_bytes(b"x" * first_size if len(encoded) == 1 else b"y" * 90)
 
     monkeypatch.setattr(quality, "reel", reel)
-    monkeypatch.setattr(quality, "evaluate_candidate", evaluate)
+    monkeypatch.setattr(quality, "encode_candidate", encode_candidate)
+    monkeypatch.setattr(quality, "evaluate_candidate", lambda *_args: quality.Fidelity(100, 100))
     monkeypatch.setattr(quality, "score_reels", score)
     monkeypatch.setattr(verified_movie, "encode_full", encode_full)
     monkeypatch.setattr(verified_movie, "validate", lambda *args: structural.append(args))
     verified_movie.process(original, tmp_path, optimize=True, in_place=True)
 
     _, held_scenes = quality.scenes(2, 24)
-    assert evaluated == list(quality.QUALITIES)
+    assert sorted(evaluated) == list(quality.QUALITIES)
     assert encoded == list(quality.QUALITIES[:2])
     assert holdout[-1] == (held_scenes, b"y" * 90)
     assert len(holdout) == (1 if first_size > 90 else 2)
@@ -134,6 +142,39 @@ def test_optimize_actual_video_in_place_is_idempotent(tmp_path, capsys):
     verified_movie.process(source, tmp_path, optimize=True, in_place=True)
     assert "already optimized" in capsys.readouterr().out
     assert verified_movie.source_identity(source) == identity
+
+
+@needs_videotoolbox
+@pytest.mark.parametrize("transfer", ["smpte2084", "arib-std-b67"])
+def test_optimize_actual_hdr_preserves_transfer_and_passes_holdout(tmp_path, capsys, transfer):
+    if shutil.which("vmaf") is None:
+        pytest.skip("standalone HDR VMAF executable not available")
+    usage = subprocess.run(["vmaf"], capture_output=True, text=True, check=False, timeout=10)
+    if "--color_trc_ref" not in usage.stderr + usage.stdout:
+        pytest.skip("standalone VMAF does not support HDR color arguments")
+    if transfer == "arib-std-b67" and "zscale" not in ffmpeg_names("-filters"):
+        pytest.skip("HLG scoring requires the zscale filter")
+    try:
+        model = quality.Model.select(probe.ProbeStream(width=640, height=360, color_transfer=transfer))
+    except RuntimeError as error:
+        pytest.skip(str(error))
+
+    source = tmp_path / "hdr.mp4"
+    color = f"range=limited:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc"
+    quality.run([
+        *quality.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24", "-t", "8",
+        "-vf", f"format=p010le,setparams={color}", *quality.VIDEO_ENCODER, "-q:v", "100",
+        "-colorspace", "bt2020nc", "-color_trc", transfer, "-color_primaries", "bt2020",
+        "-color_range", "tv", *(["-bsf:v", "dovi_rpu=strip=1"] if transfer == "arib-std-b67" else []), str(source),
+    ])
+    original = verified_movie.Movie.read(source)
+    assert original.video.color_transfer == transfer
+    verified_movie.process(source, tmp_path, optimize=True, in_place=False)
+    output = verified_movie.Movie.read(tmp_path / "hdr-optimized.mp4")
+    assert output.delivery
+    assert quality.color_tags(output.video) == quality.color_tags(original.video)
+    assert quality.accepts_size(source.stat().st_size, output.path.stat().st_size)
+    assert f"{model.name} holdout mean=" in capsys.readouterr().out
 
 
 @needs_videotoolbox

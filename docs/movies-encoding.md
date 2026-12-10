@@ -20,11 +20,40 @@ MP4-compatible audio is copied; other audio is encoded with AudioToolbox AAC wit
 
 ## Optimization policy
 
-For a typical movie, the optimizer draws eight evenly distributed short windows for search and another eight interleaved, disjoint windows for holdout. Short clips get fewer or shorter windows to keep them separate. The decoded search reel is reused across six VideoToolbox quality settings. Qualifying settings are ordered by measured video bytes on the search reel, not by the encoder's quality number. The smallest qualifying sample is tried on the full movie; at most one other setting is tried if the actual output misses a gate.
+For a typical movie, the optimizer draws eight evenly distributed short windows for search and another eight interleaved, disjoint windows for holdout. Short clips get fewer or shorter windows to keep them separate. Six VideoToolbox quality settings share one decoded search reel, with at most two candidates in progress. The optimizer asks VideoToolbox to prioritize speed for both sample and full encodes. It scores in order of measured video bytes, stopping when it has the two smallest qualifying settings; ties are scored before that decision. The smallest qualifying sample is tried on the full movie while the source holdout reel is decoded; at most one other setting is tried if the actual output misses a gate.
 
 Search and final holdout each require mean VMAF ≥95 and fifth-percentile VMAF ≥90. The full MP4 **plus sidecars** must be at least 10% smaller than the source. These are initial calibration thresholds, not a claim about every scene. `optimize` leaves the source unchanged if no setting qualifies; a failed validation never publishes output.
 
-SDR scoring prefers installed VMAF v1 models, selecting the 1080p or 4K model and the high-frame-rate variant when appropriate. If unavailable, it uses the built-in SDR v0 model for that resolution. Samples are scored at their native resolution, at 10-bit precision. HDR scoring requires a corresponding installed HDR v1 model and an HDR-capable `vmaf` executable built with zimg; it does not fall back to an SDR model. Models are discovered under `share/libvmaf/model` relative to the resolved `vmaf` executable prefix and the system prefixes.
+SDR scoring prefers installed VMAF v1 models, selecting the 1080p or 4K model and the high-frame-rate variant when appropriate. If unavailable, it uses the built-in SDR v0 model for that resolution. SDR samples are scored at their native resolution, at 10-bit precision. All sampled frames are scored.
+
+HDR scoring requires a corresponding [Netflix HDR VMAF v1 model](https://github.com/Netflix/vmaf/blob/master/resource/doc/models_v1.md#hdr-models) and a standalone `vmaf` executable built with zimg; it does not fall back to an SDR model. PQ samples are passed to the scorer with their actual color tags. For BT.2020 HLG, FFmpeg's `zscale` maps both sample reels to 16-bit PQ for a 1,000 cd/m² reference display before scoring. That conversion applies only to the metric inputs; the output movie still uses HLG. Missing HDR tags and unavailable HDR scoring tools cause a refusal, not a retag or an SDR score.
+
+Models are discovered under `share/libvmaf/model` relative to the resolved `vmaf` executable prefix and the system prefixes. To build the same HDR scorer used for the Mac validation, install `meson`, `ninja` and `zimg`, then:
+
+```sh
+git clone https://github.com/Netflix/vmaf.git
+cd vmaf
+git checkout 69c81c9f5d21a2dbc272d80bb0ddbe3dc6b94a06
+prefix="$PWD/install"
+meson setup build libvmaf --prefix "$prefix" --buildtype release \
+  -Denable_zimg=true -Denable_tests=false -Denable_docs=false
+meson compile -C build
+meson install -C build
+mkdir -p "$prefix/share/libvmaf"
+ln -s "$PWD/model" "$prefix/share/libvmaf/model"
+export PATH="$prefix/bin:$PATH"
+```
+
+For HLG, also put an FFmpeg build with `zscale` on `PATH` (for example, Homebrew `ffmpeg-full`). Regular Homebrew `ffmpeg` was sufficient for PQ but did not include `zscale` on the test host.
+
+On the M4 Pro Mac, real end-to-end encodes of generated eight-second 640×360, 24 fps Main 10 fixtures passed hardware decode and independent HDR holdout with `hdr_vmaf_v1.1.8_3d0h`. Both retained their input transfer, BT.2020 primaries and matrix, and limited range.
+
+| Input transfer | Holdout mean / p5 | Source → output bytes | Savings |
+|---|---:|---:|---:|
+| PQ | 97.19 / 95.86 | 3,950,937 → 2,055,562 | 48.0% |
+| HLG | 97.80 / 96.69 | 3,940,252 → 2,365,096 | 40.0% |
+
+The HLG run used an FFmpeg 8.0.1 build with `zscale` for the metric conversion and Homebrew FFmpeg 9.0.2 for the remaining work. Plain HLG output omits Dolby Vision metadata synthesized by VideoToolbox; sources detected as carrying Dolby Vision or dynamic HDR metadata are still refused. These synthetic checks qualify the scoring path, not thresholds for a real HDR film library.
 
 Artifacts are staged on the destination filesystem and only complete files get final names. In-place replacement rechecks source identity immediately before atomic replacement; it does not rename the source away first. Multiple output files cannot be installed in one filesystem operation: an abrupt termination during publication can leave a complete sidecar without its MP4, but no incomplete file has a final name.
 
@@ -49,7 +78,20 @@ ffmpeg -f lavfi -i 'testsrc2=size=1280x720:rate=30' \
 
 The optimizer selected quality 48 on the first full encode each time, saved 75.2% relative to the 95,770,187-byte source, and scored 97.28 mean / 96.50 p5 on the independent holdout. Both rows were also measured with `movies compare` on the same 240 sampled frames using `vmaf_v1.0.16_3d0h`; the smaller legacy result missed the mean threshold. **The optimizer took 4.50× the median legacy wall time, missing the initial ≤2× goal on this clip.** The result does not establish performance on feature-length media. Hardware-assisted source decoding and candidate scoring throughput remain work to measure on the target library.
 
-The Mac checks also exercised in-place optimization and its idempotent rerun, multitrack conversion with a lossless subtitle sidecar, single-rate deinterlacing, and PQ/BT.2020 conversion with a required hardware decode. HDR optimization was not benchmarked: this Homebrew installation did not include HDR v1 models or a `vmaf` executable with the HDR color options.
+Those initial checks also exercised in-place optimization and its idempotent rerun, multitrack conversion with a lossless subtitle sidecar, single-rate deinterlacing, and PQ/BT.2020 conversion with a required hardware decode.
+
+## Follow-up Mac benchmark
+
+On the same Mac and FFmpeg build, one warm-up per command was excluded, then five legacy/optimizer pairs were interleaved for each input. Every timed invocation started with a fresh copy of the same input and wrote a complete output. The long input was a four-minute 1280×720, 24 fps H.264/AAC excerpt of Blender's Big Buck Bunny (492,636,599 bytes); the short input was the same 60-second synthetic clip as above. The host used 2.04 CPU cores immediately before the batch (above the two-core idle gate), with one-minute load averages of 8.06 before and 4.91 after. These are busy-host measurements, not a quiet-host qualification.
+
+| Input | Legacy median wall (range), s | Optimize median wall (range), s | Ratio | Median CPU, legacy / optimize, s | Output bytes, legacy / optimize | Optimize holdout mean / p5 |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 s synthetic | 4.49 (4.48–4.50) | 10.49 (9.95–11.71) | **2.34×** | 12.01 / 25.11 | 10,959,480 / 19,180,995 | 96.32 / 95.34 |
+| 240 s Big Buck Bunny | 13.80 (13.78–14.11) | 20.55 (20.19–24.54) | **1.49×** | 20.90 / 44.74 | 39,003,722 / 95,192,385 | 96.12 / 93.28 |
+
+Verified outputs saved 80.0% and 80.7% against their respective inputs, using `vmaf_v1.0.16_3d0h`. The four-minute example was under 2× in this run; the short clip was not. The legacy output sizes are not quality-matched comparisons. The optimizer still scores every sampled frame and runs full integrity and structural checks.
+
+In a separate instrumented run, short-clip candidate search took 2.63 s, the full encode took 2.50 s and final structural/integrity validation took 2.55 s. On the four-minute clip those stages took 3.02 s, 7.72 s and 7.17 s, respectively. First holdout reference extraction (0.72 s and 0.84 s) overlapped the full encode in both. Search is nearly fixed-cost here, while full encoding and integrity validation grow with duration.
 
 ## Other conversions
 

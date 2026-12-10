@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -160,6 +161,10 @@ def encode_full(movie: Movie, embedded: list[probe.ProbeStream], chosen: int, ou
         "-q:v", str(chosen), "-vf", quality.video_filter(video, "p010le"), "-fps_mode", "passthrough",
         "-enc_time_base:v", "demux", "-video_track_timescale", "90000", *quality.color_args(video),
     ]
+    if optimize:
+        command += quality.OPTIMIZER_SPEED
+    if video.color_transfer == "arib-std-b67":
+        command += ["-bsf:v", "dovi_rpu=strip=1"]
     for index, track in enumerate(movie.info.audio_streams):
         command += ["-map", f"0:{track.index}", f"-c:a:{index}", "copy" if copy_audio(track) else "aac_at"]
         if not copy_audio(track):
@@ -247,7 +252,10 @@ def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], dir
     ):
         raise RuntimeError("output changed the video frame count or presentation timestamps")
     hardware_decode(output.path, directory)
-    quality.run([*quality.FFMPEG, "-hwaccel", "videotoolbox", "-i", str(output.path), "-map", "0:v", "-map", "0:a?", "-f", "null", "-"])
+    quality.run([
+        *quality.FFMPEG, "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld",
+        "-i", str(output.path), "-map", "0:v", "-map", "0:a?", "-f", "null", "-",
+    ])
 
 
 def encode_sidecar(movie: Movie, external: list[probe.ProbeStream], sidecar: Path) -> None:
@@ -264,25 +272,33 @@ def optimize_file(
 ) -> bool:
     model = quality.Model.select(movie.video)
     search_scenes, holdout_scenes = quality.scenes(movie.duration, quality.fps(movie.video))
-    search_reference = quality.reel(movie.path, movie.video, search_scenes, directory, "search")
-    candidates = quality.search(lambda parameter: quality.evaluate_candidate(search_reference, model, directory, parameter))
-    search_reference.path.unlink()
-    if not candidates:
+    with tempfile.TemporaryDirectory(prefix="search-", dir=directory) as workspace:
+        search_dir = Path(workspace)
+        search_reference = quality.reel(movie.path, movie.video, search_scenes, search_dir, "search")
+        settings = quality.search(
+            lambda parameter: quality.encode_candidate(search_reference, search_dir, parameter),
+            lambda candidate: quality.evaluate_candidate(search_reference, model, candidate),
+        )
+    if not settings:
         print(f"{movie.path}: no sampled setting met the VMAF policy ({model.name}); kept original")
         return False
-    reference = quality.reel(movie.path, movie.video, holdout_scenes, directory, "holdout")
-    for candidate in candidates[:quality.FULL_ATTEMPTS]:
-        encode_full(movie, embedded, candidate.quality, output, optimize=True)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        holdout = pool.submit(quality.reel, movie.path, movie.video, holdout_scenes, directory, "holdout")
+        encode_full(movie, embedded, settings[0], output, optimize=True)
+        reference = holdout.result()
+    for attempt, setting in enumerate(settings):
+        if attempt:
+            encode_full(movie, embedded, setting, output, optimize=True)
         output_size = output.stat().st_size + external_size
         if not quality.accepts_size(source_size, output_size):
-            print(f"{movie.path}: q={candidate.quality} did not save 10%; trying next qualifying setting if available")
+            print(f"{movie.path}: q={setting} did not save 10%; trying next qualifying setting if available")
             continue
         encoded = Movie.read(output)
         distorted = quality.reel(output, encoded.video, holdout_scenes, directory, "actual")
         fidelity = quality.score_reels(distorted, reference, model, directory)
         distorted.path.unlink()
         print(
-            f"{movie.path}: q={candidate.quality}, {model.name} holdout mean={fidelity.mean:.2f}, "
+            f"{movie.path}: q={setting}, {model.name} holdout mean={fidelity.mean:.2f}, "
             f"p5={fidelity.fifth_percentile:.2f}, savings={(1 - output_size / source_size):.1%}"
         )
         if fidelity.qualifies:

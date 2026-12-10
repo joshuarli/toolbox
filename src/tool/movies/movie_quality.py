@@ -5,7 +5,9 @@ import re
 import shutil
 import statistics
 import subprocess
+import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -13,9 +15,11 @@ from typing import BinaryIO
 from tool.movies.probe import HDR_TRANSFERS, ProbeStream, ffprobe, parse_fps
 
 VIDEO_ENCODER = ["-c:v", "hevc_videotoolbox", "-allow_sw", "0", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]
+OPTIMIZER_SPEED = ["-prio_speed", "1"]
 FFMPEG = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y"]
 QUALITIES = (48, 62, 76, 88, 95, 100)
 FULL_ATTEMPTS = 2
+SEARCH_WORKERS = 2
 COLOR_FLAGS = {
     "color_space": "-colorspace",
     "color_primaries": "-color_primaries",
@@ -59,15 +63,29 @@ class Fidelity:
 class Candidate:
     quality: int
     size: int
-    fidelity: Fidelity
+    path: Path
 
 
-def search(evaluate: Callable[[int], Candidate]) -> list[Candidate]:
-    candidates = [evaluate(quality) for quality in QUALITIES]
-    return sorted(
-        (candidate for candidate in candidates if candidate.fidelity.qualifies),
-        key=lambda candidate: (candidate.size, -candidate.fidelity.mean, -candidate.fidelity.fifth_percentile),
-    )
+def search(
+    encode: Callable[[int], Candidate], evaluate: Callable[[Candidate], Fidelity], *, workers: int = SEARCH_WORKERS,
+) -> list[int]:
+    qualifying: list[int] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        candidates = sorted(pool.map(encode, QUALITIES), key=lambda item: item.size)
+        start = 0
+        while start < len(candidates) and len(qualifying) < FULL_ATTEMPTS:
+            stop = min(len(candidates), start + min(workers, FULL_ATTEMPTS - len(qualifying)))
+            while stop < len(candidates) and candidates[stop].size == candidates[stop - 1].size:
+                stop += 1
+            batch = candidates[start:stop]
+            scored = zip(batch, pool.map(evaluate, batch), strict=True)
+            qualifying.extend(
+                candidate.quality for candidate, score in sorted(
+                    scored, key=lambda pair: (pair[0].size, -pair[1].mean, -pair[1].fifth_percentile),
+                ) if score.qualifies
+            )
+            start = stop
+    return qualifying[:FULL_ATTEMPTS]
 
 
 def fps(video: ProbeStream) -> float:
@@ -178,26 +196,47 @@ def reel(source: Path, video: ProbeStream, windows: list[Scene], directory: Path
 
 
 def hdr_score(distorted: Reel, reference: Reel, model: Path, directory: Path, threads: int) -> None:
-    dis_video = distorted.video
     ref_video = reference.video
-    if dis_video.color_transfer not in HDR_TRANSFERS:
-        raise RuntimeError("HDR fidelity requires two HDR inputs")
+    if ref_video.color_transfer not in HDR_TRANSFERS or distorted.video.color_transfer != ref_video.color_transfer:
+        raise RuntimeError("HDR fidelity requires inputs with the same PQ or HLG transfer")
+    hlg = ref_video.color_transfer == "arib-std-b67"
     command = [
-        "vmaf", "--reference", str(reference.path), "--distorted", str(distorted.path),
-        "--width", str(ref_video.width), "--height", str(ref_video.height), "--pixel_format", "420", "--bitdepth", "10",
+        "vmaf", "--width", str(ref_video.width), "--height", str(ref_video.height),
+        "--pixel_format", "420", "--bitdepth", "16" if hlg else "10",
         "--json", "--output", str(directory / "vmaf.json"), "--model", f"path={model}", "--threads", str(threads),
     ]
-    for suffix, video in (("ref", ref_video), ("dist", dis_video)):
+    for role, suffix, samples in (("reference", "ref", reference), ("distorted", "dist", distorted)):
+        video = samples.video
+        color_range = {"tv": "limited", "pc": "full"}.get(video.color_range)
+        if color_range is None or not color_tags(video).keys() >= COLOR_FLAGS.keys():
+            raise RuntimeError("HDR VMAF requires explicit range, primaries, transfer and matrix tags on both inputs")
+        path = samples.path
+        primaries, matrix = video.color_primaries, video.color_space
+        if hlg:
+            if (primaries, matrix) != ("bt2020", "bt2020nc"):
+                raise RuntimeError("HLG fidelity requires BT.2020 primaries and a BT.2020 non-constant matrix")
+            path = directory / f"{suffix}-pq.yuv"
+            transform = (
+                f"zscale=rin={color_range}:pin=2020:min=2020_ncl:tin=arib-std-b67:"
+                f"r={color_range}:p=2020:m=2020_ncl:t=smpte2084:npl=1000,format=yuv420p16le"
+            )
+            try:
+                run([
+                    *FFMPEG, *samples.input_args(), "-vf", transform, "-threads:v", "1",
+                    "-fps_mode", "passthrough", "-f", "rawvideo", str(path),
+                ])
+            except RuntimeError as error:
+                raise RuntimeError(f"HLG fidelity requires FFmpeg with zscale for HLG-to-PQ conversion: {error}") from error
         command += [
-            f"--color_range_{suffix}", {"tv": "limited", "pc": "full"}.get(video.color_range, video.color_range),
-            f"--color_primaries_{suffix}", video.color_primaries, f"--color_trc_{suffix}", video.color_transfer,
-            f"--color_matrix_{suffix}", video.color_space,
+            f"--{role}", str(path), f"--color_range_{suffix}", color_range,
+            f"--color_primaries_{suffix}", primaries, f"--color_trc_{suffix}", "pq",
+            f"--color_matrix_{suffix}", matrix,
         ]
     run(command)
 
 
-def score(distorted: Reel, reference: Reel, model: Model, directory: Path) -> Fidelity:
-    threads = min(8, os.cpu_count() or 1)
+def score(distorted: Reel, reference: Reel, model: Model, directory: Path, *, input_args: list[str] | None = None) -> Fidelity:
+    threads = min(4, os.cpu_count() or 1)
     if model.hdr and model.path is not None:
         hdr_score(distorted, reference, model.path, directory, threads)
     else:
@@ -210,7 +249,10 @@ def score(distorted: Reel, reference: Reel, model: Model, directory: Path) -> Fi
             f"[d][r]libvmaf=model={model_option}:log_fmt=json:log_path=vmaf.json:"
             f"n_threads={threads}:eof_action=endall:shortest=1:repeatlast=0"
         )
-        run([*FFMPEG, *distorted.input_args(), *reference.input_args(), "-filter_complex", filtergraph, "-f", "null", "-"], directory)
+        run([
+            *FFMPEG, *(input_args if input_args is not None else distorted.input_args()), *reference.input_args(),
+            "-filter_complex", filtergraph, "-f", "null", "-",
+        ], directory)
     values = json.loads((directory / "vmaf.json").read_text())["frames"]
     frames = len(reference.timestamps)
     if len(values) != frames:
@@ -218,30 +260,41 @@ def score(distorted: Reel, reference: Reel, model: Model, directory: Path) -> Fi
     return Fidelity.from_frames([float(frame["metrics"]["vmaf"]) for frame in values])
 
 
-def evaluate_candidate(reference: Reel, model: Model, directory: Path, quality: int) -> Candidate:
-    candidate = directory / "candidate.mp4"
+def encode_candidate(reference: Reel, directory: Path, quality: int) -> Candidate:
+    candidate = directory / f"q{quality}" / "candidate.mp4"
+    candidate.parent.mkdir()
     run([
         *FFMPEG, *reference.input_args(), *VIDEO_ENCODER, "-q:v", str(quality), *color_args(reference.video),
-        "-fps_mode", "passthrough", "-video_track_timescale", "90000", str(candidate),
+        *OPTIMIZER_SPEED, "-fps_mode", "passthrough", "-video_track_timescale", "90000", str(candidate),
     ])
     video_bytes = run([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size",
         "-of", "csv=p=0", str(candidate),
     ])
-    video = ffprobe(candidate).first_video if model.hdr else reference.video
+    sizes = [int(size) for size in video_bytes.splitlines()]
+    if len(sizes) != len(reference.timestamps):
+        raise RuntimeError("sample encoder changed the frame count")
+    return Candidate(quality, sum(sizes), candidate)
+
+
+def evaluate_candidate(reference: Reel, model: Model, candidate: Candidate) -> Fidelity:
+    directory = candidate.path.parent
+    if not model.hdr:
+        distorted = Reel(candidate.path, reference.video, reference.timestamps)
+        return score(distorted, reference, model, directory, input_args=["-i", str(candidate.path)])
+    video = ffprobe(candidate.path).first_video
     if video is None:
         raise RuntimeError("sample encoder produced no video")
-    raw = directory / "decoded-candidate.yuv"
-    run([
-        *FFMPEG, "-i", str(candidate), "-map", "0:v:0", "-pix_fmt", "yuv420p10le",
-        "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", str(raw),
-    ])
-    if raw.stat().st_size != reference.path.stat().st_size:
-        raise RuntimeError("sample encoder changed the frame count")
-    distorted = Reel(raw, video, reference.timestamps)
-    fidelity = score(distorted, reference, model, directory)
-    raw.unlink()
-    return Candidate(quality, sum(int(size) for size in video_bytes.splitlines()), fidelity)
+    with tempfile.TemporaryDirectory(prefix="score-", dir=directory) as workspace:
+        scratch = Path(workspace)
+        raw = scratch / "decoded-candidate.yuv"
+        run([
+            *FFMPEG, "-i", str(candidate.path), "-map", "0:v:0", "-pix_fmt", "yuv420p10le",
+            "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", str(raw),
+        ])
+        if raw.stat().st_size != reference.path.stat().st_size:
+            raise RuntimeError("sample encoder changed the frame count")
+        return score(Reel(raw, video, reference.timestamps), reference, model, scratch)
 
 
 def score_reels(distorted: Reel, reference: Reel, model: Model, directory: Path) -> Fidelity:
