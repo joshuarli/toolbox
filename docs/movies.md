@@ -9,7 +9,7 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 | Command | Use |
 |---|---|
 | `optimize` | Keep smaller output only if measured fidelity qualifies. Use `--in-place` to replace qualifying MP4s at their existing paths. |
-| `convert` | Write an Apple-native MP4, even if it grows. |
+| `convert` | Write an Apple-native MP4 with measured fidelity, even if it grows. |
 | `inspect` | Report streams, color, chapters, and Apple delivery compatibility. |
 | `compare` | Measure sampled VMAF and compare container sizes. |
 | `encode` | Legacy manual presets. Use `optimize` or `convert` for normal work; see [movies-encoding.md](movies-encoding.md). |

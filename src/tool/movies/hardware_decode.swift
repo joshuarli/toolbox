@@ -53,8 +53,10 @@ struct HardwareDecode {
         defer { VTDecompressionSessionInvalidate(decoder) }
         var sample: CMSampleBuffer? = first
         let decoded = OSAllocatedUnfairLock(initialState: false)
-        for _ in 0..<32 {
-            guard let buffer = sample else { break }
+        var count = 0
+        while let buffer = sample {
+            sample = output.copyNextSampleBuffer()
+            guard CMSampleBufferGetNumSamples(buffer) > 0 else { continue }
             let status = VTDecompressionSessionDecodeFrame(
                 decoder, sampleBuffer: buffer, flags: [], infoFlagsOut: nil
             ) { status, _, image, _, _ in
@@ -62,9 +64,11 @@ struct HardwareDecode {
                 decoded.withLock { $0 = $0 || producedImage }
             }
             guard status == noErr else { throw DecodeFailure.frame(status) }
-            if decoded.withLock({ $0 }) { return }
-            sample = output.copyNextSampleBuffer()
+            count += 1
         }
-        throw DecodeFailure.noDecodedFrame
+        if reader.status == .failed {
+            throw DecodeFailure.readFailed("copyNextSampleBuffer: \(String(describing: reader.error))")
+        }
+        guard count > 0, decoded.withLock({ $0 }) else { throw DecodeFailure.noDecodedFrame }
     }
 }

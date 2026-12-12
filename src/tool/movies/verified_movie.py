@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import os
@@ -21,7 +22,10 @@ from tool.movies.publish import (
 )
 
 OPTIMIZER_TAG = "toolbox_optimizer"
-OPTIMIZER_POLICY = "vmaf-95-90-savings-10-v1"
+PROVENANCE_VERSION = 2
+OPTIMIZE_POLICY_ID = "vmaf-95-90-savings-10"
+CONVERT_POLICY_ID = "vmaf-95-90-nofloor"
+LEGACY_OPTIMIZER_POLICY = "vmaf-95-90-savings-10-v1"
 AAC_COPY_PROFILES = {"LC", "HE-AAC", "HE-AACv2"}
 AUDIO_COPY_CODECS = {"ac3", "eac3", "alac", "mp3"}
 
@@ -98,6 +102,32 @@ def copy_audio(track: probe.ProbeStream) -> bool:
     return track.codec_name in AUDIO_COPY_CODECS or (track.codec_name == "aac" and track.profile in AAC_COPY_PROFILES)
 
 
+def model_digest(model: quality.Model) -> str:
+    if model.path is None:
+        return "builtin"
+    digest = hashlib.sha256()
+    with model.path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()[:16]
+
+
+def provenance(policy: str, model: quality.Model, detail: str) -> str:
+    return (
+        f"v{PROVENANCE_VERSION} policy={policy} model={model.name} "
+        f"digest={model_digest(model)} detail={detail}"
+    )
+
+
+def provenance_status(raw: object, policy: str) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        return "absent"
+    fields = dict(part.split("=", 1) for part in raw.split() if "=" in part)
+    if raw.startswith(f"v{PROVENANCE_VERSION} ") and fields.get("policy") == policy:
+        return "current"
+    return "stale"
+
+
 def hardware_decoder(directory: Path) -> Path:
     if sys.platform != "darwin":
         raise RuntimeError("Apple VideoToolbox requires macOS")
@@ -124,10 +154,17 @@ def display_metadata(video: probe.ProbeStream) -> list[object]:
 def color_metadata(movie: Movie) -> list[dict[str, object]]:
     if movie.video.color_transfer not in probe.HDR_TRANSFERS:
         return []
-    frames = json.loads(quality.run([
-        "ffprobe", "-v", "error", "-select_streams", str(movie.video.index), "-read_intervals", "%+#32",
-        "-show_frames", "-show_entries", "frame=side_data_list", "-of", "json", str(movie.path),
-    ]))["frames"]
+    window = 32 / max(quality.fps(movie.video), 1)
+    positions = [0.0]
+    if movie.duration > 3 * window:
+        positions += [movie.duration / 2, max(0.0, movie.duration - window)]
+    frames = []
+    for position in positions:
+        frames += json.loads(quality.run([
+            "ffprobe", "-v", "error", "-select_streams", str(movie.video.index),
+            "-read_intervals", f"{position:.6f}%+#32",
+            "-show_frames", "-show_entries", "frame=side_data_list", "-of", "json", str(movie.path),
+        ]))["frames"]
     types = {"Mastering display metadata", "Content light level metadata"}
     unique = {}
     for data in (item for frame in frames for item in frame.get("side_data_list", [])):
@@ -154,13 +191,29 @@ def streams_for(movie: Movie) -> tuple[list[probe.ProbeStream], list[probe.Probe
     return embedded, external
 
 
-def encode_full(movie: Movie, embedded: list[probe.ProbeStream], chosen: int, output: Path, *, optimize: bool) -> None:
+def remuxable_video(video: probe.ProbeStream) -> bool:
+    return (
+        video.codec_name == "hevc"
+        and video.profile == "Main 10"
+        and video.pix_fmt in {"yuv420p10le", "p010le"}
+        and not quality.deinterlace(video)
+    )
+
+
+def encode_full(
+    movie: Movie, embedded: list[probe.ProbeStream], chosen: int, output: Path,
+    *, optimize: bool, marker: str, copy_video: bool = False,
+) -> None:
     video = movie.video
-    command = [
-        *quality.FFMPEG, "-noautorotate", "-i", str(movie.path), "-map", f"0:{video.index}", *quality.VIDEO_ENCODER,
-        "-q:v", str(chosen), "-vf", quality.video_filter(video, "p010le"), "-fps_mode", "passthrough",
-        "-enc_time_base:v", "demux", "-video_track_timescale", "90000", *quality.color_args(video),
-    ]
+    command = [*quality.FFMPEG, "-noautorotate", "-i", str(movie.path), "-map", f"0:{video.index}"]
+    if copy_video:
+        command += ["-c:v", "copy", "-tag:v", "hvc1", *quality.color_args(video)]
+    else:
+        command += [
+            *quality.VIDEO_ENCODER, "-q:v", str(chosen), "-vf", quality.video_filter(video, "p010le"),
+            "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-video_track_timescale", "90000",
+            *quality.color_args(video),
+        ]
     if optimize:
         command += quality.OPTIMIZER_SPEED
     if video.color_transfer == "arib-std-b67":
@@ -173,7 +226,7 @@ def encode_full(movie: Movie, embedded: list[probe.ProbeStream], chosen: int, ou
     for index, track in enumerate(embedded):
         command += ["-map", f"0:{track.index}", f"-c:s:{index}", "copy", f"-disposition:s:{index}", disposition(track)]
     command += [
-        "-map_chapters", "0", "-metadata", f"{OPTIMIZER_TAG}={OPTIMIZER_POLICY if optimize else ''}",
+        "-map_chapters", "0", "-metadata", f"{OPTIMIZER_TAG}={marker}",
         "-movflags", "+faststart+use_metadata_tags", str(output),
     ]
     quality.run(command)
@@ -197,6 +250,8 @@ def validate_tracks(expected: list[tuple[probe.ProbeStream, str]], actual: list[
             or (output.get("extradata_size") != source.get("extradata_size") and source.codec_type == "attachment")
         ):
             raise RuntimeError(f"output did not preserve track {source.index} ({source.codec_type}/{codec}/{language(source)})")
+        if source.channel_layout and output.channel_layout != source.channel_layout:
+            raise RuntimeError(f"output changed channel layout of track {source.index}")
         if any(not output.disposition.get(key) for key, flag in source.disposition.items() if flag):
             raise RuntimeError(f"output did not preserve disposition of track {source.index}")
         if (original := duration(source)) and (encoded := duration(output)) and abs(original - encoded) > 0.15:
@@ -213,6 +268,24 @@ def presentation_times(movie: Movie) -> list[float]:
         raise RuntimeError(f"no video presentation timestamps: {movie.path}")
     start = times[0]
     return [timestamp - start for timestamp in times]
+
+
+def first_packet_pts(path: Path, index: int) -> float:
+    packets = quality.run([
+        "ffprobe", "-v", "error", "-select_streams", str(index),
+        "-show_entries", "packet=pts_time", "-of", "csv=p=0", "-read_intervals", "%+#16", str(path),
+    ])
+    for row in packets.splitlines():
+        if row and not row.startswith("N/A"):
+            return float(row.split(",", 1)[0])
+    raise RuntimeError(f"no packets for track {index}: {path}")
+
+
+def av_offset(info: probe.ProbeInfo, path: Path, video_index: int) -> float | None:
+    audio = next(iter(info.audio_streams), None)
+    if audio is None:
+        return None
+    return first_packet_pts(path, audio.index) - first_packet_pts(path, video_index)
 
 
 def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], directory: Path) -> None:
@@ -251,6 +324,13 @@ def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], dir
         for original, final in zip(original_times, encoded_times, strict=True)
     ):
         raise RuntimeError("output changed the video frame count or presentation timestamps")
+    source_offset = av_offset(movie.info, movie.path, movie.video.index)
+    output_offset = av_offset(output.info, output.path, output.video.index)
+    if (
+        source_offset is not None and output_offset is not None
+        and abs(source_offset - output_offset) > 0.05
+    ):
+        raise RuntimeError("output changed audio/video synchronization")
     hardware_decode(output.path, directory)
     quality.run([
         *quality.FFMPEG, "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld",
@@ -282,13 +362,17 @@ def optimize_file(
     if not settings:
         print(f"{movie.path}: no sampled setting met the VMAF policy ({model.name}); kept original")
         return False
+    def attempt_marker(setting: int) -> str:
+        frames = search_scenes[0].frames if search_scenes else 0
+        return provenance(OPTIMIZE_POLICY_ID, model, f"q{setting}-scenes{len(search_scenes)}x{frames}")
+
     with ThreadPoolExecutor(max_workers=1) as pool:
         holdout = pool.submit(quality.reel, movie.path, movie.video, holdout_scenes, directory, "holdout")
-        encode_full(movie, embedded, settings[0], output, optimize=True)
+        encode_full(movie, embedded, settings[0], output, optimize=True, marker=attempt_marker(settings[0]))
         reference = holdout.result()
     for attempt, setting in enumerate(settings):
         if attempt:
-            encode_full(movie, embedded, setting, output, optimize=True)
+            encode_full(movie, embedded, setting, output, optimize=True, marker=attempt_marker(setting))
         output_size = output.stat().st_size + external_size
         if not quality.accepts_size(source_size, output_size):
             print(f"{movie.path}: q={setting} did not save 10%; trying next qualifying setting if available")
@@ -307,6 +391,39 @@ def optimize_file(
     return False
 
 
+def convert_file(
+    movie: Movie, directory: Path, output: Path, embedded: list[probe.ProbeStream],
+    external_size: int, source_size: int,
+) -> bool:
+    model = quality.Model.select(movie.video)
+    if remuxable_video(movie.video):
+        encode_full(
+            movie, embedded, 0, output, optimize=False,
+            marker=provenance(CONVERT_POLICY_ID, model, "copy"), copy_video=True,
+        )
+        print(f"{movie.path}: video stream-copied; fidelity trivially preserved")
+        return True
+    _, holdout_scenes = quality.scenes(movie.duration, quality.fps(movie.video))
+    reference = quality.reel(movie.path, movie.video, holdout_scenes, directory, "holdout")
+    encode_full(
+        movie, embedded, quality.QUALITIES[-1], output, optimize=False,
+        marker=provenance(CONVERT_POLICY_ID, model, f"q{quality.QUALITIES[-1]}"),
+    )
+    output_size = output.stat().st_size + external_size
+    encoded = Movie.read(output)
+    distorted = quality.reel(output, encoded.video, holdout_scenes, directory, "actual")
+    fidelity = quality.score_reels(distorted, reference, model, directory)
+    distorted.path.unlink()
+    print(
+        f"{movie.path}: q={quality.QUALITIES[-1]}, {model.name} holdout mean={fidelity.mean:.2f}, "
+        f"p5={fidelity.fifth_percentile:.2f}, savings={(1 - output_size / source_size):.1%}"
+    )
+    if fidelity.qualifies:
+        return True
+    print(f"{movie.path}: no qualifying encode; kept original")
+    return False
+
+
 def process(path: Path, helper_dir: Path, *, optimize: bool, in_place: bool) -> None:
     if in_place and (path.is_symlink() or path.suffix.lower() != ".mp4"):
         print(f"{path}: in-place requires a regular .mp4 path; kept original")
@@ -315,9 +432,15 @@ def process(path: Path, helper_dir: Path, *, optimize: bool, in_place: bool) -> 
     identity = source_identity(path)
     movie = Movie.read(path)
     tags = movie.info.format.raw.get("tags", {})
-    if movie.delivery and (not optimize or tags.get(OPTIMIZER_TAG) == OPTIMIZER_POLICY):
+    status = provenance_status(
+        tags.get(OPTIMIZER_TAG), OPTIMIZE_POLICY_ID if optimize else CONVERT_POLICY_ID,
+    )
+    if movie.delivery and (status == "current" or not optimize):
         hardware_decode(path, helper_dir)
         print(f"{path}: already {'optimized' if optimize else 'in delivery format'}")
+        return
+    if movie.delivery and status == "stale":
+        print(f"{path}: prior policy {tags.get(OPTIMIZER_TAG)}; kept original")
         return
     suffix = "optimized" if optimize else "converted"
     destination = path if in_place else path.with_name(f"{path.stem}-{suffix}.mp4")
@@ -347,8 +470,8 @@ def process(path: Path, helper_dir: Path, *, optimize: bool, in_place: bool) -> 
         if optimize:
             if not optimize_file(movie, directory, staged, embedded, sidecar_size, identity[3]):
                 return
-        else:
-            encode_full(movie, embedded, quality.QUALITIES[-1], staged, optimize=False)
+        elif not convert_file(movie, directory, staged, embedded, sidecar_size, identity[3]):
+            return
         validate(movie, Movie.read(staged), embedded, helper_dir)
         if source_identity(path) != identity:
             raise RuntimeError("source changed before publication")

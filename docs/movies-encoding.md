@@ -8,15 +8,15 @@ Local movie commands use `ffmpeg` and `ffprobe`. Apple-native output requires ma
 |---|---|
 | `tool movies optimize PATH...` | Write `<stem>-optimized.mp4` only if it meets the measured fidelity and savings policy. |
 | `tool movies optimize --in-place PATH...` | Apply that same policy without changing the original MP4 path. Non-MP4 inputs and symlinks are left alone; omit the flag to optimize them to a sibling. |
-| `tool movies convert PATH...` | Write `<stem>-converted.mp4` at the highest VideoToolbox quality. Enforce the delivery format and structure, but do not require a VMAF result or minimum savings. |
+| `tool movies convert PATH...` | Write `<stem>-converted.mp4` at the highest VideoToolbox quality. Enforce the delivery format and structure plus the same holdout VMAF gates as optimization, but permit growth. Delivery-grade HEVC is stream-copied instead. |
 | `tool movies inspect PATH` | Report streams, chapters, and delivery format eligibility. For eligible MP4s run the required hardware decode check. |
 | `tool movies compare ORIGINAL CANDIDATE` | Report model, sample count, mean and fifth-percentile VMAF, and the size difference between the two main files. |
 
-`optimize` and `convert` accept directories recursively. They do not prompt, overwrite sibling files, or scan private staging directories. A marked optimized output that still meets the delivery format and passes hardware decode is skipped on a rerun. An unrelated HEVC source is not marked optimized; VP9 and AV1 are not Apple delivery formats.
+`optimize` and `convert` accept directories recursively. They do not prompt, overwrite sibling files, or scan private staging directories. A marked optimized output that still meets the delivery format and passes hardware decode is skipped on a rerun. The marker records the policy version, VMAF model and digest, and quality setting; output marked under a prior policy is kept as-is, never re-encoded to chase a policy change. An unrelated HEVC source is not marked optimized; VP9 and AV1 are not Apple delivery formats.
 
 The video is 4:2:0 HEVC Main 10 with the `hvc1` tag in MP4. Resolution and presentation cadence stay unchanged; flagged interlaced frames get single-rate deinterlacing. No crop or scale is applied. SDR/HDR color tags stay intact, and tagged HDR sources are checked for preservation of mastering-display and content-light metadata. Dolby Vision, detected dynamic HDR metadata, unsupported chroma or depth, and tracks that cannot be preserved are refused rather than silently discarded.
 
-MP4-compatible audio is copied; other audio is encoded with AudioToolbox AAC without dropping channels. MP4 `mov_text` subtitles stay embedded. Other subtitles and their attachments are stream-copied to a same-stem Matroska `.mks` sidecar; use that sidecar with the MP4 in a player that supports it. The delivery MP4 and sidecar are validated before publication. The MP4 also must decode frames in a VideoToolbox session created with `RequireHardwareAcceleratedVideoDecoder`, in addition to an FFmpeg integrity pass.
+MP4-compatible audio is copied; other audio is encoded with AudioToolbox AAC without dropping channels. MP4 `mov_text` subtitles stay embedded. Other subtitles and their attachments are stream-copied to a same-stem Matroska `.mks` sidecar; use that sidecar with the MP4 in a player that supports it. The delivery MP4 and sidecar are validated before publication: track disposition, duration, channel layout, relative audio/video offset, and HDR metadata sampled at the start, middle, and end of the file. The MP4 also must decode every frame in a VideoToolbox session created with `RequireHardwareAcceleratedVideoDecoder`, in addition to an FFmpeg integrity pass.
 
 ## Optimization policy
 

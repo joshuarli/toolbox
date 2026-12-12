@@ -102,7 +102,7 @@ def test_actual_final_bytes_and_holdout_gate_in_place(tmp_path, monkeypatch, fir
         evaluated.append(parameter)
         return quality.Candidate(parameter, parameter, directory / str(parameter))
 
-    def encode_full(movie, embedded, parameter, output, *, optimize):
+    def encode_full(movie, embedded, parameter, output, *, optimize, marker, copy_video=False):
         encoded.append(parameter)
         output.write_bytes(b"x" * first_size if len(encoded) == 1 else b"y" * 90)
 
@@ -134,7 +134,8 @@ def test_optimize_actual_video_in_place_is_idempotent(tmp_path, capsys):
     verified_movie.process(source, tmp_path, optimize=True, in_place=True)
     video = verified_movie.Movie.read(source)
     assert video.delivery
-    assert video.info.format.raw["tags"][verified_movie.OPTIMIZER_TAG] == verified_movie.OPTIMIZER_POLICY
+    marker = video.info.format.raw["tags"][verified_movie.OPTIMIZER_TAG]
+    assert verified_movie.provenance_status(marker, verified_movie.OPTIMIZE_POLICY_ID) == "current"
     assert quality.accepts_size(original_size, source.stat().st_size)
     assert "holdout mean=" in capsys.readouterr().out
 
@@ -178,6 +179,7 @@ def test_optimize_actual_hdr_preserves_transfer_and_passes_holdout(tmp_path, cap
 
 
 @needs_videotoolbox
+@needs_vmaf
 def test_convert_preserves_audio_and_lossless_subtitle_sidecar(tmp_path: Path):
     source = tmp_path / "french.mkv"
     shutil.copy2(FIXTURE_DIR / "french-sub-two-audio.mkv", source)
@@ -195,5 +197,196 @@ def test_convert_preserves_audio_and_lossless_subtitle_sidecar(tmp_path: Path):
     hashes = [
         quality.run([*quality.FFMPEG, "-i", str(path), "-map", stream, "-c", "copy", "-f", "hash", "-"])
         for path, stream in zip(paths, streams, strict=True)
+    ]
+    assert hashes[0] == hashes[1]
+
+
+def test_provenance_status(tmp_path):
+    model = quality.Model("vmaf_v0.6.1")
+    assert verified_movie.model_digest(model) == "builtin"
+    rendered = verified_movie.provenance(verified_movie.OPTIMIZE_POLICY_ID, model, "q62-scenes8x12")
+    assert verified_movie.provenance_status(rendered, verified_movie.OPTIMIZE_POLICY_ID) == "current"
+    assert verified_movie.provenance_status(rendered, verified_movie.CONVERT_POLICY_ID) == "stale"
+    digest_model = quality.Model("stub", tmp_path / "model.json")
+    digest_model.path.write_text("{}")
+    rendered = verified_movie.provenance(verified_movie.CONVERT_POLICY_ID, digest_model, "copy")
+    assert verified_movie.provenance_status(rendered, verified_movie.CONVERT_POLICY_ID) == "current"
+    assert len(rendered.split("digest=")[1].split()[0]) == 16
+    assert verified_movie.provenance_status(verified_movie.LEGACY_OPTIMIZER_POLICY, verified_movie.OPTIMIZE_POLICY_ID) == "stale"
+    assert verified_movie.provenance_status("", verified_movie.OPTIMIZE_POLICY_ID) == "absent"
+    assert verified_movie.provenance_status(None, verified_movie.OPTIMIZE_POLICY_ID) == "absent"
+    assert verified_movie.provenance_status("v9 policy=vmaf-95-90-savings-10", verified_movie.OPTIMIZE_POLICY_ID) == "stale"
+
+
+def test_remuxable_video():
+    hevc = probe.ProbeStream(codec_name="hevc", profile="Main 10", pix_fmt="yuv420p10le", codec_type="video")
+    assert verified_movie.remuxable_video(hevc)
+    assert not verified_movie.remuxable_video(probe.ProbeStream(
+        codec_name="hevc", profile="Main 10", pix_fmt="yuv420p10le", codec_type="video", field_order="tb",
+    ))
+    assert not verified_movie.remuxable_video(probe.ProbeStream(
+        codec_name="h264", profile="High", pix_fmt="yuv420p", codec_type="video",
+    ))
+    assert not verified_movie.remuxable_video(probe.ProbeStream(
+        codec_name="hevc", profile="Main 10", pix_fmt="yuv420p", codec_type="video",
+    ))
+
+
+def test_convert_file_measures_holdout(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"s" * 100)
+    video = probe.ProbeStream(
+        index=0, codec_name="mpeg2video", codec_type="video", pix_fmt="yuv420p", avg_frame_rate="24/1",
+    )
+    movie = SimpleNamespace(
+        path=source, video=video, duration=2.0,
+        info=probe.ProbeInfo([video], probe.ProbeFormat(duration=2)),
+    )
+    monkeypatch.setattr(quality.Model, "select", lambda _video: quality.Model("stub"))
+
+    def reel(path, stream, windows, directory, name):
+        scratch = directory / f"{name}.yuv"
+        scratch.touch()
+        return quality.Reel(scratch, stream, (0.2,))
+
+    def encode_full(movie, embedded, chosen, output, *, optimize, marker, copy_video=False):
+        output.write_bytes(b"x" * 90)
+
+    monkeypatch.setattr(quality, "reel", reel)
+    monkeypatch.setattr(verified_movie, "encode_full", encode_full)
+    encoded_video = probe.ProbeStream(index=0, codec_name="hevc", codec_type="video")
+    monkeypatch.setattr(
+        verified_movie.Movie, "read",
+        lambda path: SimpleNamespace(path=path, video=encoded_video),
+    )
+    output = tmp_path / "staged.mp4"
+    monkeypatch.setattr(quality, "score_reels", lambda *args: quality.Fidelity(96, 89))
+    assert not verified_movie.convert_file(movie, tmp_path, output, [], 0, 100)
+    monkeypatch.setattr(quality, "score_reels", lambda *args: quality.Fidelity(96, 90))
+    assert verified_movie.convert_file(movie, tmp_path, output, [], 0, 100)
+
+
+def test_validate_tracks_rejects_layout_change():
+    source = probe.ProbeStream(
+        index=1, codec_type="audio", codec_name="aac", channels=2, channel_layout="stereo",
+        tags={"language": "eng"}, disposition={},
+    )
+    changed = probe.ProbeStream(
+        index=0, codec_type="audio", codec_name="aac", channels=2, channel_layout="5.1",
+        tags={"language": "eng"}, disposition={},
+    )
+    same = probe.ProbeStream(
+        index=0, codec_type="audio", codec_name="aac", channels=2, channel_layout="stereo",
+        tags={"language": "eng"}, disposition={},
+    )
+    unspecified = probe.ProbeStream(
+        index=1, codec_type="audio", codec_name="aac", channels=2, channel_layout="",
+        tags={"language": "eng"}, disposition={},
+    )
+    with pytest.raises(RuntimeError, match="channel layout"):
+        verified_movie.validate_tracks([(source, "aac")], [changed])
+    verified_movie.validate_tracks([(source, "aac")], [same])
+    verified_movie.validate_tracks([(unspecified, "aac")], [same])
+
+
+def test_av_offset_detects_shift(tmp_path):
+    first = tmp_path / "first.mp4"
+    quality.run([
+        *quality.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(first),
+    ])
+    delayed = tmp_path / "delayed.mp4"
+    quality.run([
+        *quality.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24",
+        "-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(delayed),
+    ])
+    first_info, delayed_info = probe.ffprobe(first), probe.ffprobe(delayed)
+    base = verified_movie.av_offset(first_info, first, first_info.first_video.index)
+    shifted = verified_movie.av_offset(delayed_info, delayed, delayed_info.first_video.index)
+    assert base is not None
+    assert shifted is not None
+    assert abs(shifted - base) > 0.05
+    assert abs(base) < 0.05
+
+
+def test_color_metadata_scans_start_middle_end(monkeypatch):
+    from types import SimpleNamespace
+
+    video = probe.ProbeStream(
+        index=0, codec_name="hevc", codec_type="video",
+        color_transfer="smpte2084", avg_frame_rate="24/1",
+    )
+    movie = SimpleNamespace(path="movie.mp4", video=video, duration=100.0)
+    calls = []
+
+    def fake_run(command, *args, **kwargs):
+        calls.append(command[command.index("-read_intervals") + 1])
+        return '{"frames": []}'
+
+    monkeypatch.setattr(quality, "run", fake_run)
+    assert verified_movie.color_metadata(movie) == []
+    assert len(calls) == 3
+    starts = sorted(float(call.split("%")[0]) for call in calls)
+    assert starts[0] == 0.0
+    assert starts[1] > 40.0
+    assert starts[2] > 90.0
+
+    def dynamic_run(command, *args, **kwargs):
+        return '{"frames": [{"side_data_list": [{"side_data_type": "Dolby Vision RPU"}]}]}'
+
+    monkeypatch.setattr(quality, "run", dynamic_run)
+    with pytest.raises(RuntimeError, match="dynamic HDR"):
+        verified_movie.color_metadata(movie)
+
+
+@needs_videotoolbox
+@needs_vmaf
+def test_stale_policy_kept_without_reencode(tmp_path, capsys, monkeypatch):
+    source = tmp_path / "bloated.mkv"
+    quality.run([
+        *quality.FFMPEG, "-i", str(FIXTURE_DIR / "bloated-mpeg2.mkv"), "-map", "0", "-c", "copy", str(source),
+    ])
+    verified_movie.process(source, tmp_path, optimize=True, in_place=False)
+    output = tmp_path / "bloated-optimized.mp4"
+    quality.run([
+        *quality.FFMPEG, "-i", str(output), "-c", "copy",
+        "-metadata", f"{verified_movie.OPTIMIZER_TAG}={verified_movie.LEGACY_OPTIMIZER_POLICY}",
+        "-movflags", "+faststart+use_metadata_tags", str(tmp_path / "stale.mp4"),
+    ])
+    stale = tmp_path / "stale.mp4"
+    before = stale.stat().st_size
+
+    def no_encode(*args, **kwargs):
+        raise AssertionError("stale policy must not re-encode")
+
+    monkeypatch.setattr(verified_movie, "encode_full", no_encode)
+    verified_movie.process(stale, tmp_path, optimize=True, in_place=True)
+    assert "prior policy" in capsys.readouterr().out
+    assert stale.stat().st_size == before
+
+
+@needs_videotoolbox
+def test_convert_remux_copies_hevc_video(tmp_path, capsys):
+    source = tmp_path / "hevc.mkv"
+    quality.run([
+        *quality.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2",
+        *quality.VIDEO_ENCODER, "-q:v", "100", "-c:a", "aac", "-ac", "2", str(source),
+    ])
+    assert probe.ffprobe(source).first_video.codec_name == "hevc"
+    verified_movie.process(source, tmp_path, optimize=False, in_place=False)
+    output = tmp_path / "hevc-converted.mp4"
+    assert "stream-copied" in capsys.readouterr().out
+    assert verified_movie.Movie.read(output).delivery
+    marker = probe.ffprobe(output).format.raw["tags"][verified_movie.OPTIMIZER_TAG]
+    assert verified_movie.provenance_status(marker, verified_movie.CONVERT_POLICY_ID) == "current"
+    assert "detail=copy" in marker
+    hashes = [
+        quality.run([*quality.FFMPEG, "-i", str(path), "-map", "0:v", "-c", "copy", "-f", "hash", "-"])
+        for path in (source, output)
     ]
     assert hashes[0] == hashes[1]
