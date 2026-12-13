@@ -316,3 +316,12 @@ def test_output_publication_falls_back_when_hard_links_are_unsupported(monkeypat
         publish.publish_outputs([(partial_staged, partial), (other_staged, existing)])
     assert not partial.exists()
     assert existing.read_bytes() == b"keep this file"
+
+
+def test_dry_run_leaves_missing_dest_absent(tmp_path: Path) -> None:
+    src = tmp_path / "movie.mkv"
+    src.write_bytes((FIXTURE_DIR / "two-audio.mkv").read_bytes())
+    missing = tmp_path / "no-such-dir"
+    mkvtomp4.run(src, apply=False, dest=str(missing))
+    assert not missing.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["movie.mkv"]

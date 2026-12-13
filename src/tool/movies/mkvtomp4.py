@@ -350,7 +350,6 @@ def run(path: Path, *, apply: bool = False, dest: str | None = None) -> None:
         sys.exit(f"Error: not a file: {path}")
 
     dest_dir = Path(dest).resolve() if dest is not None and dest else path.parent
-    dest_dir.mkdir(parents=True, exist_ok=True)
 
     report, issues = plan(path)
 
@@ -369,6 +368,8 @@ def run(path: Path, *, apply: bool = False, dest: str | None = None) -> None:
     if not apply:
         print(f"\n{D}Dry run — pass --apply to remux{R}")
         return
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
 
     mp4_streams = report.get("mp4", [])
     extract_streams = report.get("extract", [])
