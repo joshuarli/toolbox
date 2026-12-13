@@ -9,6 +9,38 @@ from tool import cli
 from tool.sd import preflight
 
 
+def test_help_avoids_heavy_movie_and_sd_imports() -> None:
+    import subprocess
+    import sys
+
+    heavy = (
+        "tool.movies.encode",
+        "tool.movies.movie_quality",
+        "tool.movies.generate_movie_library",
+        "tool.movies.verified_movie",
+        "tool.movies.loudnorm",
+        "tool.movies.merge_srt",
+        "tool.movies.mkvtomp4",
+        "tool.movies.scan_encodes",
+        "tool.sd.core",
+        "tool.sd.macos",
+        "tool.sd.preflight",
+    )
+    result = subprocess.run(
+        [sys.executable, "-X", "importtime", "-m", "tool", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    loaded = {
+        line.rsplit("|", 1)[1].strip()
+        for line in result.stderr.splitlines()
+        if line.count("|") == 2
+    }
+    assert not (loaded & set(heavy)), loaded & set(heavy)
+
+
 def _preflight_info() -> preflight.PreflightInfo:
     return preflight.PreflightInfo(
         macos_version="26.5.2",
@@ -24,7 +56,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("sd", text)
 
     @patch("tool.sd.run", return_value=7)
-    @patch("tool.cli.preflight.run_preflight", return_value=_preflight_info())
+    @patch("tool.sd.preflight.run_preflight", return_value=_preflight_info())
     def test_dispatches_sd(self, mock_preflight, run) -> None:
         self.assertEqual(cli.main(["sd", "disk7"]), 7)
         run.assert_called_once()
@@ -47,7 +79,7 @@ class CliTests(unittest.TestCase):
 
     @patch("tool.sd.run", return_value=0)
     @patch(
-        "tool.cli.preflight.run_preflight",
+        "tool.sd.preflight.run_preflight",
         side_effect=preflight.PreflightError("old macOS"),
     )
     def test_preflight_failure_returns_2(self, _preflight_mock, _run) -> None:
@@ -57,7 +89,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("ERROR", stderr.getvalue())
 
     @patch("tool.sd.run", side_effect=KeyboardInterrupt)
-    @patch("tool.cli.preflight.run_preflight", return_value=_preflight_info())
+    @patch("tool.sd.preflight.run_preflight", return_value=_preflight_info())
     def test_keyboard_interrupt_returns_130(self, _preflight_mock, _run) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):

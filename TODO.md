@@ -6,20 +6,12 @@ Next: 41
 ### TOOL-26 · P3 · sd identifies the target by descriptive properties and cannot see remounted partitions
 
 - **Area:** sd · lifecycle
-- **Where:** src/tool/sd/__init__.py:599-622, src/tool/sd/__init__.py:680-702
-- **Problem:** Each fio launch now revalidates through `same_device`, which compares descriptive properties (model, size, protocol), not a unique identity, so a same-model, same-size replacement that reuses the disk number passes. The unmounted check reads the whole-disk entry, whose `MountPoint` is "" on real diskutil (checked on this host's disk0) even while partitions are mounted, so a partition remounted after `unmountDisk` is not detected. The suite does stop after a failed workload, which bounds both windows.
-- **Recommendation:** Bind the run to a stable unique identity (DiskUUID/MediaUUID or the IORegistry entry ID) once real-device evidence shows which field macOS 26 reports for SD readers, and check partition mount state via `diskutil list -plist diskN` before each launch. Test a same-property swap and a remounted partition, asserting no later fio starts.
+- **Where:** src/tool/sd/core.py
+- **Problem:** Each fio launch revalidates through `same_device`, which compares descriptive properties (model, size, protocol), not a unique identity, so a same-model, same-size replacement that reuses the disk number passes. Partition remounts are now caught by the `diskutil list -plist` check in `revalidate_target`. The suite does stop after a failed workload, which bounds both windows.
+- **Recommendation:** Bind the run to a stable unique identity. Checked 2026-12-13 on this host: `diskutil info -plist` for a real external disk exposes no DiskUUID/MediaUUID key, only IORegistryEntryName (descriptive), so the identity half still needs SD-reader evidence showing which field macOS 26 reports. Test a same-property swap, asserting no later fio starts.
 - **Fix with:** os-boundaries
 - **Effort:** M
-
-### TOOL-36 · P3 · every command imports all movie modules before parsing
-
-- **Area:** cli · startup
-- **Where:** src/tool/cli.py, src/tool/movies/cli.py
-- **Problem:** `tool.cli` imports the movies package eagerly, and its cli.py imports every implementation module (encode, scan, verified_movie and so on) so it can register handlers. On 2026-11-20 `python -X importtime -m tool --help` attributed 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46-0.55 s wall for `--help` (5 runs, macOS arm64, host load 39, so absolute numbers are noisy). The music package has since left the repository, so the cost is remeasurable and lower. Every invocation, including `--help` and `sd`, still pays it.
-- **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
-- **Fix with:** make-it-fast
-- **Effort:** S
+- **Blocked by:** hardware: SD reader attached to this host showing which diskutil field is a stable unique identity
 
 ### TOOL-40 · P3 · restore hosted qualification for Linux and macOS
 
@@ -30,11 +22,3 @@ Next: 41
 - **Fix with:** none
 - **Effort:** S
 
-### TOOL-39 · P4 · no benchmark covers the outcomes toolbox's own code decides
-
-- **Area:** bench · coverage
-- **Where:** repository (no bench target or harness); AGENTS.md `## Verification` (performance workload: none)
-- **Problem:** No representative benchmark covers CLI startup. Regressions in these paths are difficult to detect and attribute.
-- **Recommendation:** When changing these paths, add a representative paired workload for CLI startup with a completed-work check and interleaved baseline and candidate samples; use profiling and query plans for attribution.
-- **Fix with:** make-it-fast
-- **Effort:** M

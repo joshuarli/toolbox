@@ -133,6 +133,41 @@ class SafetyTests(unittest.TestCase):
             sd.validate_candidate(self.make_info(), {"disk7"}, {"disk7"})
 
 
+class RevalidateTests(unittest.TestCase):
+    def _list_plist(self, mounts: list[str | None]) -> dict[str, object]:
+        partitions = []
+        for index, mount in enumerate(mounts):
+            entry: dict[str, object] = {"DeviceIdentifier": f"disk7s{index + 1}"}
+            if mount is not None:
+                entry["MountPoint"] = mount
+            partitions.append(entry)
+        return {"AllDisksAndPartitions": [{"DeviceIdentifier": "disk7", "Partitions": partitions}]}
+
+    @patch("tool.sd.core.macos")
+    def test_mounted_partitions_lists_mounts(self, mock_macos: MagicMock) -> None:
+        mock_macos.partitions_plist.return_value = self._list_plist(["/Volumes/CARD", None, ""])
+        self.assertEqual(sd.mounted_partitions("disk7"), ["disk7s1"])
+        mock_macos.partitions_plist.assert_called_once_with("disk7")
+
+    @patch("tool.sd.core.macos")
+    def test_no_partitions_means_no_mounts(self, mock_macos: MagicMock) -> None:
+        mock_macos.partitions_plist.return_value = {"AllDisksAndPartitions": []}
+        self.assertEqual(sd.mounted_partitions("disk7"), [])
+
+    @patch("tool.sd.core.mounted_partitions", return_value=["disk7s1"])
+    @patch("tool.sd.core.same_device", side_effect=lambda info: info)
+    def test_remounted_partition_refuses_launch(self, _same: MagicMock, _mounts: MagicMock) -> None:
+        info = SafetyTests().make_info(Mounted=False)
+        with self.assertRaisesRegex(sd.SafetyError, "mounted partitions"):
+            sd.revalidate_target(info)
+
+    @patch("tool.sd.core.mounted_partitions", return_value=[])
+    @patch("tool.sd.core.same_device", side_effect=lambda info: info)
+    def test_clean_disk_revalidates(self, _same: MagicMock, _mounts: MagicMock) -> None:
+        info = SafetyTests().make_info(Mounted=False)
+        self.assertIs(sd.revalidate_target(info), info)
+
+
 class EligibilityEvidenceTests(unittest.TestCase):
     def make_info(self, **overrides: object) -> sd.DiskInfo:
         return sd.DiskInfo.from_plist(_plist_dict("disk7", **overrides))
@@ -482,7 +517,7 @@ class PromptTests(unittest.TestCase):
 
 
 class ResolveInteractiveDiskTests(unittest.TestCase):
-    @patch("tool.sd.discover_candidates", return_value=[_candidate("disk4")])
+    @patch("tool.sd.core.discover_candidates", return_value=[_candidate("disk4")])
     @patch("tool.sd.sys.stdin")
     def test_returns_selected_identifier(self, mock_stdin: MagicMock, _discover: MagicMock) -> None:
         mock_stdin.isatty.return_value = True
@@ -521,8 +556,8 @@ class DiscoverCandidatesTests(unittest.TestCase):
         with self.assertRaises(sd.SdError):
             sd.discover_unixy_candidates(Path("/nonexistent-tool-test-dir"))
 
-    @patch("tool.sd.discover_unixy_candidates")
-    @patch("tool.sd.discover_darwin_candidates")
+    @patch("tool.sd.core.discover_unixy_candidates")
+    @patch("tool.sd.core.discover_darwin_candidates")
     def test_dispatches_on_platform(self, mock_darwin: MagicMock, mock_unixy: MagicMock) -> None:
         mock_darwin.return_value = [_candidate("disk4")]
         mock_unixy.return_value = [_candidate("sda")]
@@ -560,8 +595,8 @@ class DiscoverDarwinTests(unittest.TestCase):
 
         mock_macos.disk_info_plist.side_effect = _info
 
-    @patch("tool.sd.Path")
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.Path")
+    @patch("tool.sd.core.macos")
     def test_lists_only_eligible_disks(self, mock_macos: MagicMock, mock_path: MagicMock) -> None:
         self._stub_darwin_backend(mock_macos)
         raw = mock_path.return_value
@@ -571,8 +606,8 @@ class DiscoverDarwinTests(unittest.TestCase):
         self.assertEqual([c.identifier for c in candidates], ["disk7"])
         self.assertEqual(candidates[0].device_node, "/dev/disk7")
 
-    @patch("tool.sd.Path")
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.Path")
+    @patch("tool.sd.core.macos")
     def test_missing_raw_device_filters_candidate(self, mock_macos: MagicMock, mock_path: MagicMock) -> None:
         self._stub_darwin_backend(mock_macos)
         raw = mock_path.return_value
@@ -580,8 +615,8 @@ class DiscoverDarwinTests(unittest.TestCase):
         raw.is_char_device.return_value = False
         self.assertEqual(sd.discover_darwin_candidates(), [])
 
-    @patch("tool.sd.Path")
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.Path")
+    @patch("tool.sd.core.macos")
     def test_unresolvable_root_still_lists_removable(self, mock_macos: MagicMock, mock_path: MagicMock) -> None:
         self._stub_darwin_backend(mock_macos, root_fails=True)
         raw = mock_path.return_value
@@ -592,7 +627,7 @@ class DiscoverDarwinTests(unittest.TestCase):
 
 
 class RunTestSudoTests(unittest.TestCase):
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.macos")
     @patch("tool.sd.subprocess.run")
     def test_use_sudo_prefixes_with_sudo(self, mock_run: MagicMock, mock_macos: MagicMock) -> None:
         mock_macos.sudo_prefix.return_value = ["/usr/bin/sudo", "-n"]
@@ -605,7 +640,7 @@ class RunTestSudoTests(unittest.TestCase):
         mock_macos.validate_sudo.assert_called_once_with()
         self.assertTrue(result.passed)
 
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.macos")
     @patch("tool.sd.subprocess.run")
     def test_no_sudo_runs_fio_directly(self, mock_run: MagicMock, mock_macos: MagicMock) -> None:
         mock_run.return_value = MagicMock(returncode=0)
@@ -621,7 +656,7 @@ class RunTestSudoTests(unittest.TestCase):
         mock_macos.validate_sudo.assert_not_called()
         self.assertTrue(result.passed)
 
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.macos")
     @patch("tool.sd.subprocess.run")
     def test_nonzero_exit_is_failure(self, mock_run: MagicMock, _macos: MagicMock) -> None:
         mock_run.return_value = MagicMock(returncode=3)
@@ -640,9 +675,9 @@ class ExecuteSuiteTests(unittest.TestCase):
     def _passed(self, test, fio: str, raw: str, **kwargs) -> sd.TestResult:
         return sd.TestResult(test.name, 0, 0.1)
 
-    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
-    @patch("tool.sd.macos")
-    @patch("tool.sd.run_test")
+    @patch("tool.sd.core.revalidate_target", side_effect=lambda info: info)
+    @patch("tool.sd.core.macos")
+    @patch("tool.sd.core.run_test")
     def test_skips_caffeinate_off_darwin(
         self, mock_run_test: MagicMock, mock_macos: MagicMock, _revalidate: MagicMock
     ) -> None:
@@ -655,9 +690,9 @@ class ExecuteSuiteTests(unittest.TestCase):
         self.assertTrue(all(result.passed for result in results))
         mock_macos.start_caffeinate.assert_not_called()
 
-    @patch("tool.sd.revalidate_target", side_effect=lambda info: info)
-    @patch("tool.sd.run_test")
-    @patch("tool.sd.macos")
+    @patch("tool.sd.core.revalidate_target", side_effect=lambda info: info)
+    @patch("tool.sd.core.run_test")
+    @patch("tool.sd.core.macos")
     def test_uses_caffeinate_on_darwin(
         self, mock_macos: MagicMock, mock_run_test: MagicMock, _revalidate: MagicMock
     ) -> None:
@@ -736,9 +771,9 @@ class OrchestrationTests(unittest.TestCase):
             confirm_hook()
 
         with (
-            patch("tool.sd.macos", fake.macos),
-            patch("tool.sd.Path") as mock_path,
-            patch("tool.sd.confirm_target", side_effect=_confirm),
+            patch("tool.sd.core.macos", fake.macos),
+            patch("tool.sd.core.Path") as mock_path,
+            patch("tool.sd.core.confirm_target", side_effect=_confirm),
             patch("tool.sd.subprocess.run", side_effect=fake.fio_run(returncodes, after_run=after_run)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -866,8 +901,8 @@ class RunModeTests(unittest.TestCase):
             preflight=_preflight_info(),
         )
 
-    @patch("tool.sd.execute_suite")
-    @patch("tool.sd.prepare_target")
+    @patch("tool.sd.core.execute_suite")
+    @patch("tool.sd.core.prepare_target")
     def test_run_passes_verify_only_to_suite(
         self,
         prepare_target,
@@ -887,8 +922,8 @@ class RunModeTests(unittest.TestCase):
             verify_only=True,
         )
 
-    @patch("tool.sd.execute_suite")
-    @patch("tool.sd.prepare_target")
+    @patch("tool.sd.core.execute_suite")
+    @patch("tool.sd.core.prepare_target")
     def test_run_returns_failure_if_any_fio_test_fails(
         self,
         prepare_target,
@@ -901,9 +936,9 @@ class RunModeTests(unittest.TestCase):
             result = sd.run(self.args())
         self.assertEqual(result, 1)
 
-    @patch("tool.sd.execute_suite")
-    @patch("tool.sd.prepare_target")
-    @patch("tool.sd.resolve_interactive_disk", return_value="disk4")
+    @patch("tool.sd.core.execute_suite")
+    @patch("tool.sd.core.prepare_target")
+    @patch("tool.sd.core.resolve_interactive_disk", return_value="disk4")
     def test_run_resolves_disk_interactively_when_omitted(
         self,
         mock_resolve,
@@ -925,8 +960,8 @@ class RunModeTests(unittest.TestCase):
         mock_resolve.assert_called_once_with()
         prepare_target.assert_called_once_with("disk4", verify_only=False)
 
-    @patch("tool.sd.execute_suite")
-    @patch("tool.sd.prepare_target")
+    @patch("tool.sd.core.execute_suite")
+    @patch("tool.sd.core.prepare_target")
     @patch("tool.sd.preflight.run_preflight", return_value=_preflight_info())
     def test_run_runs_preflight_when_missing(
         self,

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from tool import sd
 from tool.help import CommandParser
 from tool.movies import cli as movies_cli
-from tool.sd import preflight
+from tool.sd.errors import SdError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -41,12 +41,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     handler = args.handler
     try:
         if getattr(args, "needs_preflight", False):
+            from tool.sd import preflight
+
             args.preflight = preflight.run_preflight()
         result = handler(args)
         return int(result) if result is not None else 0
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130
-    except (preflight.PreflightError, sd.SdError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+    except Exception as exc:
+        from tool.sd.preflight import PreflightError
+
+        if isinstance(exc, (PreflightError, SdError)):
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        raise

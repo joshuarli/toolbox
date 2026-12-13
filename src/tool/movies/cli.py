@@ -2,18 +2,12 @@ import argparse
 from pathlib import Path
 
 from tool.help import CommandParser
-from tool.movies import (
-    encode,
-    generate_movie_library,
-    loudnorm,
-    merge_srt,
-    mkvtomp4,
-    scan_encodes,
-    verified_movie,
-)
+from tool.movies.presets import PRESETS
 
 
 def cmd_encode(args: argparse.Namespace) -> None:
+    from tool.movies import encode
+
     try:
         encode.run_from_args(args)
     except ValueError as e:
@@ -21,6 +15,8 @@ def cmd_encode(args: argparse.Namespace) -> None:
 
 
 def cmd_verified(args: argparse.Namespace) -> None:
+    from tool.movies import verified_movie
+
     try:
         if args.movies_cmd == "inspect":
             verified_movie.inspect(args.path)
@@ -35,21 +31,41 @@ def cmd_verified(args: argparse.Namespace) -> None:
 
 
 def cmd_loudnorm(args: argparse.Namespace) -> None:
+    from tool.movies import loudnorm
+
     for file in args.file:
         loudnorm.normalize(file)
 
 
 def cmd_scan(args: argparse.Namespace) -> None:
+    from tool.movies import scan_encodes
+
     scan_encodes.run_from_args(args)
 
 
 def cmd_mkvtomp4(args: argparse.Namespace) -> None:
+    from tool.movies import mkvtomp4
+
     for file in args.file:
         mkvtomp4.run(Path(file), apply=args.apply, dest=args.dest)
 
 
 def cmd_merge_srt(args: argparse.Namespace) -> None:
+    from tool.movies import merge_srt
+
     merge_srt.merge_all(args.directory)
+
+
+def cmd_library_generate(args: argparse.Namespace) -> None:
+    from tool.movies import generate_movie_library
+
+    generate_movie_library.run_generate(args.dir)
+
+
+def cmd_library_fetch(args: argparse.Namespace) -> None:
+    from tool.movies import generate_movie_library
+
+    generate_movie_library.run_fetch(args.query)
 
 
 def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
@@ -58,7 +74,7 @@ def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
         help="legacy preset encoder; use optimize or convert for verified output",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("preset", choices=encode.PRESETS.keys(), help="encoding preset")
+    p.add_argument("preset", choices=PRESETS.keys(), help="encoding preset")
     p.add_argument("paths", nargs="+", type=Path, help="files or directories to encode")
     p.add_argument(
         "--hdr-policy",
@@ -154,10 +170,10 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     library_sub = p_library.add_subparsers(dest="library_cmd", required=True, parser_class=CommandParser)
     p_library_generate = library_sub.add_parser("generate", example="tool movies generate-library generate movies", help="generate the HTML movie library page")
     p_library_generate.add_argument("dir", help="movie library directory")
-    p_library_generate.set_defaults(handler=lambda args: generate_movie_library.run_generate(args.dir))
+    p_library_generate.set_defaults(handler=cmd_library_generate)
     p_library_fetch = library_sub.add_parser("fetch", example="tool movies generate-library fetch Alien", help="fetch metadata for a specific movie")
     p_library_fetch.add_argument("query", help="movie title to fetch")
-    p_library_fetch.set_defaults(handler=lambda args: generate_movie_library.run_fetch(args.query))
+    p_library_fetch.set_defaults(handler=cmd_library_fetch)
 
 def build_parser() -> argparse.ArgumentParser:
     """Standalone ``movies`` parser, for direct testing outside the ``tool`` CLI."""
