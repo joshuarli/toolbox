@@ -13,13 +13,6 @@ uv sync
 uv run tool --help
 ```
 
-Letterboxd browser commands (`scrape`, `seed-year`, `login`, and others) need shadowdriver, which the `browser` extra installs at the locked version:
-
-```sh
-uv sync --extra browser
-```
-
-Browser commands report how to do this if shadowdriver is missing. Local movie commands do not need the browser extra.
 
 Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/sd.md).
 

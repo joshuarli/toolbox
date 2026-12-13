@@ -5,7 +5,6 @@ import sys
 from collections.abc import Sequence
 
 from tool import sd
-from tool.browser_require import BrowserExtraMissingError
 from tool.help import CommandParser
 from tool.movies import cli as movies_cli
 from tool.sd import preflight
@@ -27,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     movies_parser = subparsers.add_parser(
         "movies", example="tool movies scan .",
-        help="encode/audit video files and manage a Letterboxd-backed movie library",
+        help="encode, audit, and remux local video files",
     )
     movies_cli.configure_parser(movies_parser)
     return parser
@@ -48,6 +47,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130
-    except (preflight.PreflightError, sd.SdError, BrowserExtraMissingError) as exc:
+    except (preflight.PreflightError, sd.SdError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

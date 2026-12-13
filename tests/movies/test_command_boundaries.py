@@ -5,48 +5,9 @@ from pathlib import Path
 import pytest
 
 from tool import cli
-from tool.movies import generate_movie_library, merge_srt, scraper
+from tool.movies import generate_movie_library, merge_srt
 
 from .conftest import FIXTURE_DIR, ffmpeg_names
-
-
-@pytest.fixture
-def movie_db(monkeypatch, tmp_path):
-    monkeypatch.setenv("MOVIES_DATA_DIR", str(tmp_path / "data"))
-    db = scraper.init_db()
-    db.execute(
-        "INSERT INTO movie (slug, title, year, enriched_at) VALUES (?, ?, ?, ?)",
-        ("quiet-volcano", "Quiet Volcano", 2001, 1),
-    )
-    db.commit()
-    db.close()
-
-
-def test_rename_dry_run_apply_and_collision(movie_db, tmp_path, capsys):
-    directory = tmp_path / "films"
-    directory.mkdir()
-    source = directory / "Quiet.Volcano.2001.mkv"
-    source.write_bytes(b"original")
-    destination = directory / "Quiet Volcano (2001).mkv"
-    before = sorted(p.name for p in directory.iterdir())
-    assert cli.main(["movies", "rename", str(source)]) == 0
-    output = capsys.readouterr().out
-    assert source.name in output
-    assert destination.name in output
-    assert "would be renamed" in output
-    assert sorted(p.name for p in directory.iterdir()) == before
-    assert source.read_bytes() == b"original"
-
-    destination.write_bytes(b"existing")
-    assert cli.main(["movies", "rename", "--apply", str(source)]) == 0
-    assert "destination already exists" in capsys.readouterr().out
-    assert source.read_bytes() == b"original"
-    assert destination.read_bytes() == b"existing"
-
-    destination.unlink()
-    assert cli.main(["movies", "rename", "--apply", str(source)]) == 0
-    assert not source.exists()
-    assert destination.read_bytes() == b"original"
 
 
 def test_mkvtomp4_cli_defaults_to_dry_run(tmp_path):

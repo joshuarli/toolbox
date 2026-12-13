@@ -1,6 +1,6 @@
 # `tool movies`
 
-The `movies` commands encode, inspect, and remux local video files and maintain a Letterboxd-backed movie database. Local video operations use `ffmpeg` and `ffprobe`; scraping and login need the `browser` extra, which installs shadowdriver (see [movies-letterboxd.md](movies-letterboxd.md)).
+The `movies` commands encode, inspect, audit, remux, and normalize local video files, and build a static library page. Local video operations use `ffmpeg` and `ffprobe`.
 
 Run `uv run tool movies --help` or `uv run tool movies <command> --help` for current options.
 
@@ -21,10 +21,6 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 
 `generate-library` needs a TMDb API key in `TMDB_API_KEY`; when unset, the key is read with `vault get TMDB_API_KEY`. Cached metadata is used without a key.
 
-## Letterboxd library
-
-`search`, `rename`, `scrape`, `seed`, `seed-year`, `login`, `kill`, `serve`, and `fetch-images` use the local Letterboxd database. `rename` previews changes unless `--apply` is passed. See [movies-letterboxd.md](movies-letterboxd.md) for database location, browser setup, and crawl behavior.
-
 Examples:
 
 ```sh
@@ -34,6 +30,4 @@ uv run tool movies inspect ~/Movies/source-converted.mp4
 uv run tool movies compare ~/Movies/source.mkv ~/Movies/source-converted.mp4
 uv run tool movies scan ~/Movies
 uv run tool movies mkvtomp4 ~/Movies/source.mkv
-uv run tool movies search "movie title"
-uv run tool movies rename ~/Movies
 ```

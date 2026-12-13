@@ -5,13 +5,6 @@ description = "various tools"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "uvloop>=0.22.1",
-]
-
-[project.optional-dependencies]
-# Letterboxd browser commands drive Chromium through shadowdriver, published to the stuff index.
-browser = [
-    "shadowdriver==0.1.0",
 ]
 
 [project.scripts]
@@ -108,6 +101,4 @@ ignore_names = [
     "do_GET", "log_message",
     # 3. ProbeStream color fields, read through its mapping accessors and in tests.
     "color_primaries", "color_space",
-    # 4. Parameter names in browser_types.py Protocol stubs, which define call signatures only.
-    "expression", "milliseconds", "persistent", "stealth",
 ]

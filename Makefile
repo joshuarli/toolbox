@@ -1,4 +1,4 @@
-.PHONY: lint test coverage sync-py
+.PHONY: lint test coverage
 
 lint:
 	uv run --locked ruff check src tests
@@ -11,10 +11,6 @@ test:
 coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
-
-# Install the locked browser extra (shadowdriver) for browser automation commands.
-sync-py:
-	uv sync --locked --extra browser
 
 .PHONY: clean
 clean:
