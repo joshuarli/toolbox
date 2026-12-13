@@ -15,10 +15,12 @@ import math
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
 from tool.movies import probe
+from tool.movies.publish import publish_one
 
 LOUDNORM_I = -16.0
 LOUDNORM_TP = -1.5
@@ -180,28 +182,22 @@ def normalize(src: Path) -> None:
         return
 
     print(f"  Pass 2/2  re-encoding audio → {dst.name}")
-    ok, err = _run(build_cmd(src, dst, info, gain_db), duration)
+    with tempfile.TemporaryDirectory(prefix=".loudnorm-", dir=src.parent) as stage:
+        staged = Path(stage) / dst.name
+        ok, err = _run(build_cmd(src, staged, info, gain_db), duration)
 
-    if not ok:
-        dst.unlink(missing_ok=True)
-        if err.strip():
-            print(f"ffmpeg:\n{err.strip()}", file=sys.stderr)
-        sys.exit("Failed.")
+        if not ok:
+            if err.strip():
+                print(f"ffmpeg:\n{err.strip()}", file=sys.stderr)
+            sys.exit("Failed.")
+
+        try:
+            publish_one(staged, dst)
+        except FileExistsError:
+            print(f"Output already exists, skipping: {dst.name}")
+            return
 
     src_sz = src.stat().st_size
     dst_sz = dst.stat().st_size
     pct = (dst_sz - src_sz) / src_sz * 100
     print(f"Done:   {_fmt_size(src_sz)} → {_fmt_size(dst_sz)}  ({'+' if pct >= 0 else ''}{pct:.1f}%)")
-
-
-def main(argv: list[str] | None = None) -> None:
-    args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print(f"Usage: {Path(sys.argv[0]).name} <file> [file ...]")
-        sys.exit(0)
-    for arg in args:
-        normalize(Path(arg))
-
-
-if __name__ == "__main__":
-    main()

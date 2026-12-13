@@ -68,6 +68,32 @@ def test_merge_srt_success_and_failure(monkeypatch, tmp_path):
 
 
 @needs_video
+def test_merge_srt_leaves_colliding_tmp_name_alone(monkeypatch, tmp_path):
+    video = tmp_path / "film.mp4"
+    subtitle = tmp_path / "film.srt"
+    make_video(video)
+    subtitle.write_text("1\n00:00:00,000 --> 00:00:00,900\nHello\n")
+    decoy = tmp_path / "film.merge-tmp.mp4"
+    decoy.write_bytes(b"user file, not ours")
+    trashed = []
+
+    def trash(path):
+        trashed.append(path.name)
+        path.unlink()
+        return True
+
+    monkeypatch.setattr(merge_srt, "trash_file", trash)
+    assert cli.main(["movies", "merge-srt", str(tmp_path)]) == 0
+    assert decoy.read_bytes() == b"user file, not ours"
+    assert trashed == ["film.srt"]
+    streams = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "s", "-show_entries", "stream=codec_name", "-of", "json", str(video)],
+        check=True, capture_output=True, text=True,
+    )
+    assert json.loads(streams.stdout)["streams"] == [{"codec_name": "mov_text"}]
+
+
+@needs_video
 def test_generate_library_offline(monkeypatch, tmp_path):
     films = tmp_path / "films"
     films.mkdir()

@@ -157,3 +157,23 @@ def test_normalize_quiet_source_is_encoded_not_skipped(monkeypatch, tmp_path: Pa
 
     assert "Already at target loudness" not in capsys.readouterr().out
     assert (tmp_path / "quiet-loudnorm.mka").exists()
+
+
+def test_failed_encode_leaves_concurrent_output_alone(monkeypatch, tmp_path: Path) -> None:
+    src = tmp_path / "loud.mp4"
+    src.write_bytes(b"source")
+    dst = tmp_path / "loud-loudnorm.mp4"
+    info = probe.ProbeInfo(streams=[], format=probe.ProbeFormat(duration=5.0))
+    monkeypatch.setattr(loudnorm.probe, "ffprobe", lambda _source: info)
+    monkeypatch.setattr(loudnorm, "measure_gain", lambda _source: (4.0, -20.0, -2.0))
+
+    def fake_run(cmd: list[str], duration: float):
+        dst.write_bytes(b"concurrent winner")
+        return False, "boom"
+
+    monkeypatch.setattr(loudnorm, "_run", fake_run)
+
+    with pytest.raises(SystemExit):
+        loudnorm.normalize(src)
+
+    assert dst.read_bytes() == b"concurrent winner"

@@ -12,6 +12,14 @@ def test_paths_use_env_override(monkeypatch, tmp_path):
     assert paths.data_dir() == data
 
 
+def test_paths_default_is_checkout_independent(monkeypatch, tmp_path):
+    monkeypatch.delenv("MOVIES_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+
+    assert paths.data_dir() == tmp_path / "tool" / "movies"
+    assert Path(__file__).resolve().parents[2] not in paths.data_dir().parents
+
+
 def test_cli_help_registers_expected_subcommands():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
@@ -36,3 +44,23 @@ def test_cli_help_registers_expected_subcommands():
         "generate-library",
     ):
         assert command in result.stdout
+
+
+def test_no_module_level_cli_duplicates():
+    movies = Path(__file__).resolve().parents[2] / "src" / "tool" / "movies"
+    offenders = sorted(p.name for p in movies.glob("*.py") if "__main__" in p.read_text())
+    assert offenders == []
+
+
+def test_encode_help_describes_destination_local_staging():
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-m", "tool", "movies", "encode", "--help"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0
+    assert "beside the destination" in result.stdout

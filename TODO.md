@@ -12,33 +12,6 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-29 · P3 · merge-srt, loudnorm and mkvtomp4 bypass the no-clobber publication helpers
-
-- **Area:** movies · file commands
-- **Where:** src/tool/movies/merge_srt.py:253-268, src/tool/movies/merge_srt.py:288-374, src/tool/movies/loudnorm.py:158-186, src/tool/movies/mkvtomp4.py:343-372
-- **Problem:** Only encode and mkvtomp4 publication use publish.py. merge-srt unlinks `<stem>.merge-tmp<ext>` before every merge (even if it is a user file) and replaces the video and trashes the SRT without rechecking either input's identity after ffmpeg; loudnorm unlinks the destination on failure even if another process created it after the existence check (demonstrated with a mocked failing encoder); mkvtomp4's default dry-run calls `mkdir(parents=True)` on `--dest`, mutating the filesystem despite the dry-run invariant in AGENTS.md.
-- **Recommendation:** Route these commands through publish.py: unique exclusive staging files, identity capture and recheck before replace/trash, no-clobber final publication, and no directory creation before `--apply`. Accept: one test per command for the collision named here (existing merge-tmp file survives, concurrent loudnorm output survives failure, dry-run leaves a missing `--dest` absent).
-- **Fix with:** os-boundaries
-- **Effort:** M
-
-### TOOL-32 · P3 · movie commands define their CLI twice and the copies have drifted
-
-- **Area:** movies · cli
-- **Where:** src/tool/movies/cli.py:55-78, src/tool/movies/encode.py:1967-2017, src/tool/movies/loudnorm.py:197, src/tool/movies/merge_srt.py:389, src/tool/movies/scan_encodes.py:265, src/tool/movies/generate_movie_library.py:520
-- **Problem:** Each of these modules keeps its own argparse `main()` and `__main__` guard alongside the `tool movies` parser in cli.py. The copies already disagree: `tool movies encode --help` says `--tmp-dir` 'defaults to the system temp directory' (cli.py:94), while encode.py's own parser and `_make_staging` (encode.py:1298-1305) stage beside the destination. No source, test, or doc invokes the module mains (`rg 'encode\.main|loudnorm\.main|merge_srt\.main|scan_encodes\.main|generate_movie_library\.main' src tests` is empty).
-- **Recommendation:** Delete the module-level parsers and `__main__` guards after confirming no external caller (dead-code-archaeology), leaving cli.py as the only CLI definition, and correct the `--tmp-dir` help. Accept: `rg -n '__main__' src/tool/movies` is empty and `tool movies encode --help` describes destination-local staging.
-- **Fix with:** single-source-of-truth
-- **Effort:** M
-
-### TOOL-33 · P3 · movie database location follows the code checkout
-
-- **Area:** movies · data location
-- **Where:** src/tool/movies/paths.py:4-8
-- **Problem:** `PROJECT_ROOT = Path(__file__).resolve().parents[3]` puts the default database in `var/letterboxd` inside the checkout for an editable install, and inside the virtualenv's `lib/` for a wheel install (`site-packages/tool/movies/paths.py` -> `lib/python3.15/var/letterboxd`), where `rm -rf .venv` deletes it. Moving or recloning the checkout silently starts a fresh empty database (this checkout moved from ~/d/toolbox to ~/repos/toolbox and has no `var/`).
-- **Recommendation:** Default to a user data directory independent of the code location (for example `~/.local/share/tool/letterboxd`), keep `MOVIES_DATA_DIR`, and print the resolved path when a new database is created. Accept: a test that the default does not depend on `__file__`, and README/docs updated.
-- **Fix with:** durable-state
-- **Effort:** S
-
 ### TOOL-36 · P3 · every command imports all movie modules before parsing
 
 - **Area:** cli · startup

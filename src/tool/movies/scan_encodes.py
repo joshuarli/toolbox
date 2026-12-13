@@ -260,16 +260,3 @@ def scan(paths: list[Path]) -> None:
 
 def run_from_args(args: argparse.Namespace) -> None:
     scan(args.paths)
-
-
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
-        description="Scan movie files for encode quality issues.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    parser.add_argument("paths", nargs="*", type=Path, default=[Path(".")], help="files or directories to scan")
-    run_from_args(parser.parse_args(argv))
-
-
-if __name__ == "__main__":
-    main()

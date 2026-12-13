@@ -11,7 +11,10 @@ On success the .srt is trashed.
 
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+from tool.movies.publish import atomic_replace, source_identity
 
 # Map common filename language tags to ISO 639-2/B codes.
 LANG_MAP: dict[str, str] = {
@@ -251,7 +254,11 @@ def merge_one(video_path: Path, srt_path: Path, sub_charenc: str | None = None) 
         return False
 
     lang = _detect_language(srt_path)
-    tmp = video_path.with_name(video_path.stem + f".merge-tmp{suffix}")
+    try:
+        video_identity = source_identity(video_path)
+    except OSError as e:
+        print(f"  Could not stat video file: {e}", file=sys.stderr)
+        return False
 
     # The new SRT stream will be the N-th subtitle stream in the output,
     # where N = number of existing subtitle streams (0-indexed).
@@ -265,9 +272,6 @@ def merge_one(video_path: Path, srt_path: Path, sub_charenc: str | None = None) 
         except Exception:
             pass
 
-    # Clean up any stale temp file from a previous failed run.
-    tmp.unlink(missing_ok=True)
-
     if is_mp4:
         # MP4 only supports mov_text; convert all subtitle streams.
         # faststart rewrites the moov atom to the front for streaming.
@@ -278,60 +282,58 @@ def merge_one(video_path: Path, srt_path: Path, sub_charenc: str | None = None) 
         sub_args = []
         mux_args = []
 
-    cmd = [
-        "ffmpeg",
-        "-nostdin",
-        "-hide_banner",
-        "-y",
-        "-loglevel",
-        "error",
-        "-i",
-        str(video_path),
-        *(["-sub_charenc", sub_charenc] if sub_charenc is not None and sub_charenc else []),
-        "-i",
-        str(srt_path),
-        "-map",
-        "0",
-        "-map",
-        "1",
-        "-c",
-        "copy",
-        *sub_args,
-        *([f"-metadata:s:s:{n_subs}", f"language={lang}"] if lang is not None and lang else []),
-        *mux_args,
-        "-map_metadata",
-        "0",
-        "-map_chapters",
-        "0",
-        str(tmp),
-    ]
+    with tempfile.TemporaryDirectory(prefix=".merge-srt-", dir=video_path.parent) as stage:
+        tmp = Path(stage) / f"merged{suffix}"
+        cmd = [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(video_path),
+            *(["-sub_charenc", sub_charenc] if sub_charenc is not None and sub_charenc else []),
+            "-i",
+            str(srt_path),
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c",
+            "copy",
+            *sub_args,
+            *([f"-metadata:s:s:{n_subs}", f"language={lang}"] if lang is not None and lang else []),
+            *mux_args,
+            "-map_metadata",
+            "0",
+            "-map_chapters",
+            "0",
+            str(tmp),
+        ]
 
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        tmp.unlink(missing_ok=True)
-        print(f"  Error: ffmpeg failed: {e}", file=sys.stderr)
-        return False
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"  Error: ffmpeg failed: {e}", file=sys.stderr)
+            return False
 
-    if result.returncode != 0:
-        tmp.unlink(missing_ok=True)
-        if result.stderr.strip():
-            print(f"  ffmpeg: {result.stderr.strip()}", file=sys.stderr)
-        return False
+        if result.returncode != 0:
+            if result.stderr.strip():
+                print(f"  ffmpeg: {result.stderr.strip()}", file=sys.stderr)
+            return False
 
-    # Safety: refuse to replace the source with a zero-byte or missing output.
-    if not tmp.is_file() or tmp.stat().st_size == 0:
-        tmp.unlink(missing_ok=True)
-        print("  Error: ffmpeg produced empty output", file=sys.stderr)
-        return False
+        # Safety: refuse to replace the source with a zero-byte or missing output.
+        if not tmp.is_file() or tmp.stat().st_size == 0:
+            print("  Error: ffmpeg produced empty output", file=sys.stderr)
+            return False
 
-    # Atomic replacement: rename temp over source.
-    try:
-        tmp.replace(video_path)
-    except OSError as e:
-        tmp.unlink(missing_ok=True)
-        print(f"  Error: could not replace {video_path.name}: {e}", file=sys.stderr)
-        return False
+        # Replace only if the source is unchanged since the merge started.
+        try:
+            atomic_replace(tmp, video_path, video_identity)
+        except OSError as e:
+            print(f"  Error: could not replace {video_path.name}: {e}", file=sys.stderr)
+            return False
 
     return True
 
@@ -370,12 +372,20 @@ def merge_all(directory: Path) -> None:
     for video_path, srt_path in pairs:
         print(f"  {video_path.name}  ←  {srt_path.name}")
         sub_charenc = _detect_srt_encoding(srt_path)
+        try:
+            srt_identity = source_identity(srt_path)
+        except OSError:
+            srt_identity = None
         if merge_one(video_path, srt_path, sub_charenc):
-            if trash_file(srt_path):
+            try:
+                unchanged = srt_identity is not None and source_identity(srt_path) == srt_identity
+            except OSError:
+                unchanged = False
+            if unchanged and trash_file(srt_path):
                 note = f" (decoded as {sub_charenc})" if sub_charenc is not None and sub_charenc else ""
                 print(f"    ✓ merged, SRT trashed{note}")
             else:
-                print("    ✓ merged (SRT kept — trash failed)")
+                print("    ✓ merged (SRT kept — changed or trash failed)")
             merged += 1
         else:
             print("    ✗ failed")
@@ -384,15 +394,3 @@ def merge_all(directory: Path) -> None:
     print(f"\n{merged} merged, {failed} failed")
     if failed:
         sys.exit(1)
-
-
-def main(argv: list[str] | None = None) -> None:
-    args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print("Usage: movies-cli merge-srt <directory>")
-        sys.exit(0)
-    merge_all(Path(args[0]))
-
-
-if __name__ == "__main__":
-    main()
