@@ -1,4 +1,3 @@
-import argparse
 import hashlib
 import html
 import json
@@ -515,25 +514,3 @@ def run_fetch(query: str) -> None:
         print(f"Poster cached at: {meta.get('poster')}")
     else:
         print("Failed to fetch metadata.")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Movie Library Manager")
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    parser_gen = subparsers.add_parser("generate", help="Generate the HTML movie library page")
-    parser_gen.add_argument("dir", type=str, help="media directory (flat)")
-
-    parser_fetch = subparsers.add_parser("fetch", help="Fetch metadata for a specific movie")
-    parser_fetch.add_argument("query", type=str, help="Movie title to search for")
-
-    args = parser.parse_args()
-
-    if args.command == "generate":
-        run_generate(args.dir)
-    elif args.command == "fetch":
-        run_fetch(args.query)
-
-
-if __name__ == "__main__":
-    main()

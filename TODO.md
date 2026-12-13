@@ -12,15 +12,6 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-32 · P3 · movie commands define their CLI twice and the copies have drifted
-
-- **Area:** movies · cli
-- **Where:** src/tool/movies/cli.py:55-78, src/tool/movies/encode.py:1967-2017, src/tool/movies/loudnorm.py:197, src/tool/movies/merge_srt.py:389, src/tool/movies/scan_encodes.py:265, src/tool/movies/generate_movie_library.py:520
-- **Problem:** Each of these modules keeps its own argparse `main()` and `__main__` guard alongside the `tool movies` parser in cli.py. The copies already disagree: `tool movies encode --help` says `--tmp-dir` 'defaults to the system temp directory' (cli.py:94), while encode.py's own parser and `_make_staging` (encode.py:1298-1305) stage beside the destination. No source, test, or doc invokes the module mains (`rg 'encode\.main|loudnorm\.main|merge_srt\.main|scan_encodes\.main|generate_movie_library\.main' src tests` is empty).
-- **Recommendation:** Delete the module-level parsers and `__main__` guards after confirming no external caller (dead-code-archaeology), leaving cli.py as the only CLI definition, and correct the `--tmp-dir` help. Accept: `rg -n '__main__' src/tool/movies` is empty and `tool movies encode --help` describes destination-local staging.
-- **Fix with:** single-source-of-truth
-- **Effort:** M
-
 ### TOOL-33 · P3 · movie database location follows the code checkout
 
 - **Area:** movies · data location

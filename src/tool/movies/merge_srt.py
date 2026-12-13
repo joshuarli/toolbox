@@ -394,15 +394,3 @@ def merge_all(directory: Path) -> None:
     print(f"\n{merged} merged, {failed} failed")
     if failed:
         sys.exit(1)
-
-
-def main(argv: list[str] | None = None) -> None:
-    args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print("Usage: movies-cli merge-srt <directory>")
-        sys.exit(0)
-    merge_all(Path(args[0]))
-
-
-if __name__ == "__main__":
-    main()

@@ -201,16 +201,3 @@ def normalize(src: Path) -> None:
     dst_sz = dst.stat().st_size
     pct = (dst_sz - src_sz) / src_sz * 100
     print(f"Done:   {_fmt_size(src_sz)} → {_fmt_size(dst_sz)}  ({'+' if pct >= 0 else ''}{pct:.1f}%)")
-
-
-def main(argv: list[str] | None = None) -> None:
-    args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print(f"Usage: {Path(sys.argv[0]).name} <file> [file ...]")
-        sys.exit(0)
-    for arg in args:
-        normalize(Path(arg))
-
-
-if __name__ == "__main__":
-    main()
