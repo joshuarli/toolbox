@@ -47,6 +47,7 @@ def get_movie_metadata(query: str) -> dict[str, Any] | None:
     poster_dir = _poster_dir()
     if not os.path.exists(poster_dir):
         os.makedirs(poster_dir)
+        print(f"Using movie data directory: {poster_dir}")
 
     clean_name = os.path.splitext(query)[0]
     name_hash = hashlib.md5(clean_name.encode()).hexdigest()

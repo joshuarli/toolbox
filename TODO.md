@@ -12,15 +12,6 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-33 · P3 · movie database location follows the code checkout
-
-- **Area:** movies · data location
-- **Where:** src/tool/movies/paths.py:4-8
-- **Problem:** `PROJECT_ROOT = Path(__file__).resolve().parents[3]` puts the default database in `var/letterboxd` inside the checkout for an editable install, and inside the virtualenv's `lib/` for a wheel install (`site-packages/tool/movies/paths.py` -> `lib/python3.15/var/letterboxd`), where `rm -rf .venv` deletes it. Moving or recloning the checkout silently starts a fresh empty database (this checkout moved from ~/d/toolbox to ~/repos/toolbox and has no `var/`).
-- **Recommendation:** Default to a user data directory independent of the code location (for example `~/.local/share/tool/letterboxd`), keep `MOVIES_DATA_DIR`, and print the resolved path when a new database is created. Accept: a test that the default does not depend on `__file__`, and README/docs updated.
-- **Fix with:** durable-state
-- **Effort:** S
-
 ### TOOL-36 · P3 · every command imports all movie modules before parsing
 
 - **Area:** cli · startup
