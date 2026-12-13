@@ -69,6 +69,11 @@ def physical_list_plist() -> dict[str, object]:
     return plist_command([DISKUTIL, "list", "-plist", "physical"])
 
 
+def partitions_plist(disk: str) -> dict[str, object]:
+    """Return the raw ``diskutil list`` plist scoped to one whole disk."""
+    return plist_command([DISKUTIL, "list", "-plist", disk])
+
+
 def root_info_plist() -> dict[str, object]:
     """Return the raw ``diskutil info`` plist for the boot volume."""
     return plist_command([DISKUTIL, "info", "-plist", "/"])

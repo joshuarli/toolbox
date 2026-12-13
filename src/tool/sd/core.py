@@ -589,10 +589,38 @@ def _require_unmounted(info: DiskInfo) -> None:
         raise SafetyError(f"{info.identifier} is not proven unmounted; refusing raw access")
 
 
+def mounted_partitions(identifier: str) -> list[str]:
+    """Return mounted partition identifiers for a whole disk, if any."""
+    data = macos.partitions_plist(identifier)
+    disks = data.get("AllDisksAndPartitions")
+    if not isinstance(disks, list):
+        return []
+    mounted = []
+    for disk in disks:
+        if not isinstance(disk, Mapping) or disk.get("DeviceIdentifier") != identifier:
+            continue
+        partitions = disk.get("Partitions")
+        if not isinstance(partitions, list):
+            continue
+        for partition in partitions:
+            if not isinstance(partition, Mapping):
+                continue
+            mount = partition.get("MountPoint")
+            if isinstance(mount, str) and mount:
+                name = partition.get("DeviceIdentifier")
+                mounted.append(name if isinstance(name, str) else "?")
+    return mounted
+
+
 def revalidate_target(expected: DiskInfo) -> DiskInfo:
     """Prove the same eligible, unmounted disk before another raw fio launch."""
     current = same_device(expected)
     _require_unmounted(current)
+    mounted = mounted_partitions(current.identifier)
+    if mounted:
+        raise SafetyError(
+            f"{current.identifier} has mounted partitions ({', '.join(mounted)}); refusing raw access"
+        )
     return current
 
 

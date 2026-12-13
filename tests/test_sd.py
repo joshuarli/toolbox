@@ -133,6 +133,41 @@ class SafetyTests(unittest.TestCase):
             sd.validate_candidate(self.make_info(), {"disk7"}, {"disk7"})
 
 
+class RevalidateTests(unittest.TestCase):
+    def _list_plist(self, mounts: list[str | None]) -> dict[str, object]:
+        partitions = []
+        for index, mount in enumerate(mounts):
+            entry: dict[str, object] = {"DeviceIdentifier": f"disk7s{index + 1}"}
+            if mount is not None:
+                entry["MountPoint"] = mount
+            partitions.append(entry)
+        return {"AllDisksAndPartitions": [{"DeviceIdentifier": "disk7", "Partitions": partitions}]}
+
+    @patch("tool.sd.core.macos")
+    def test_mounted_partitions_lists_mounts(self, mock_macos: MagicMock) -> None:
+        mock_macos.partitions_plist.return_value = self._list_plist(["/Volumes/CARD", None, ""])
+        self.assertEqual(sd.mounted_partitions("disk7"), ["disk7s1"])
+        mock_macos.partitions_plist.assert_called_once_with("disk7")
+
+    @patch("tool.sd.core.macos")
+    def test_no_partitions_means_no_mounts(self, mock_macos: MagicMock) -> None:
+        mock_macos.partitions_plist.return_value = {"AllDisksAndPartitions": []}
+        self.assertEqual(sd.mounted_partitions("disk7"), [])
+
+    @patch("tool.sd.core.mounted_partitions", return_value=["disk7s1"])
+    @patch("tool.sd.core.same_device", side_effect=lambda info: info)
+    def test_remounted_partition_refuses_launch(self, _same: MagicMock, _mounts: MagicMock) -> None:
+        info = SafetyTests().make_info(Mounted=False)
+        with self.assertRaisesRegex(sd.SafetyError, "mounted partitions"):
+            sd.revalidate_target(info)
+
+    @patch("tool.sd.core.mounted_partitions", return_value=[])
+    @patch("tool.sd.core.same_device", side_effect=lambda info: info)
+    def test_clean_disk_revalidates(self, _same: MagicMock, _mounts: MagicMock) -> None:
+        info = SafetyTests().make_info(Mounted=False)
+        self.assertIs(sd.revalidate_target(info), info)
+
+
 class EligibilityEvidenceTests(unittest.TestCase):
     def make_info(self, **overrides: object) -> sd.DiskInfo:
         return sd.DiskInfo.from_plist(_plist_dict("disk7", **overrides))
