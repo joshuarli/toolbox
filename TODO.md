@@ -12,38 +12,20 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-29 · P3 · merge-srt, loudnorm, rename and mkvtomp4 bypass the no-clobber publication helpers
+### TOOL-29 · P3 · merge-srt, loudnorm and mkvtomp4 bypass the no-clobber publication helpers
 
 - **Area:** movies · file commands
-- **Where:** src/tool/movies/merge_srt.py:253-268, src/tool/movies/merge_srt.py:288-374, src/tool/movies/loudnorm.py:158-186, src/tool/movies/rename.py:39-43, src/tool/movies/mkvtomp4.py:343-372
-- **Problem:** Only encode and mkvtomp4 publication use publish.py. merge-srt unlinks `<stem>.merge-tmp<ext>` before every merge (even if it is a user file) and replaces the video and trashes the SRT without rechecking either input's identity after ffmpeg; loudnorm unlinks the destination on failure even if another process created it after the existence check (demonstrated with a mocked failing encoder); rename uses `exists()` then `rename()`, which replaces a dangling symlink at the destination (demonstrated) and races a concurrent creation; mkvtomp4's default dry-run calls `mkdir(parents=True)` on `--dest`, mutating the filesystem despite the dry-run invariant in AGENTS.md.
-- **Recommendation:** Route these commands through publish.py: unique exclusive staging files, identity capture and recheck before replace/trash, no-clobber final publication, and no directory creation before `--apply`. Accept: one test per command for the collision named here (existing merge-tmp file survives, concurrent loudnorm output survives failure, dangling-symlink destination is refused, dry-run leaves a missing `--dest` absent).
+- **Where:** src/tool/movies/merge_srt.py:253-268, src/tool/movies/merge_srt.py:288-374, src/tool/movies/loudnorm.py:158-186, src/tool/movies/mkvtomp4.py:343-372
+- **Problem:** Only encode and mkvtomp4 publication use publish.py. merge-srt unlinks `<stem>.merge-tmp<ext>` before every merge (even if it is a user file) and replaces the video and trashes the SRT without rechecking either input's identity after ffmpeg; loudnorm unlinks the destination on failure even if another process created it after the existence check (demonstrated with a mocked failing encoder); mkvtomp4's default dry-run calls `mkdir(parents=True)` on `--dest`, mutating the filesystem despite the dry-run invariant in AGENTS.md.
+- **Recommendation:** Route these commands through publish.py: unique exclusive staging files, identity capture and recheck before replace/trash, no-clobber final publication, and no directory creation before `--apply`. Accept: one test per command for the collision named here (existing merge-tmp file survives, concurrent loudnorm output survives failure, dry-run leaves a missing `--dest` absent).
 - **Fix with:** os-boundaries
 - **Effort:** M
-
-### TOOL-30 · P3 · concurrent scrape processes can miscount the frontier and race schema migration
-
-- **Area:** movies · scrape
-- **Where:** src/tool/movies/scraper.py:805-812, src/tool/movies/scraper.py:889, src/tool/movies/scraper.py:36-48, src/tool/movies/scraper.py:941-950
-- **Problem:** `seed-year` documents that a running `scrape` picks up its rows, so several processes share the database. `CrawlState.eligible_pending` subtracts this process's `deferred` counter from the live pending count; if another scraper enriches one of the deferred rows, the subtraction hides a different pending row and discovery can declare the graph drained (in-memory SQLite check returned 0 with 1 pending). Schema initialization reads the column list and then issues `ALTER TABLE` outside a write transaction, so two first-run initializers can both try to add the same column (unproven: not reproduced).
-- **Recommendation:** Count pending rows excluding the slugs this process actually deferred (`NOT IN` the attempted set, or a temp table) instead of subtracting a counter, and run schema inspection and DDL under `BEGIN IMMEDIATE`, rechecking columns after acquiring the lock. Accept: a two-connection test for the drained-frontier case and a two-process initializer test on a fresh and an old database.
-- **Fix with:** lifecycle-concurrency
-- **Effort:** M
-
-### TOOL-31 · P3 · derived artwork and person cards go stale after rescrape or fetch-images
-
-- **Area:** movies · library data
-- **Where:** src/tool/movies/scraper.py:1045-1056, src/tool/movies/fetch_images.py:61, src/tool/movies/fetch_images.py:99-101, src/tool/movies/serve.py:447-481
-- **Problem:** A rescrape updates remote poster and backdrop URLs but keeps the old local filenames, and `fetch-images` skips any row whose local file exists without comparing it to the current URL, so a changed poster stays stale forever (`_pending_work` returned [] for a new URL with an old local file). The serve person index caches card data keyed on eligible row count and max `enriched_at`; `fetch-images` changes local paths without moving either, so person pages keep missing images until restart.
-- **Recommendation:** Clear the local image reference whenever its remote URL changes (or store the URL hash with the local file and compare), and key the person cache on a revision that every card-affecting write bumps, or query card fields at request time. Accept: a rescrape-with-new-URL then fetch test, and a serve test that builds the person index, runs a fetch-images update, and sees the new image path.
-- **Fix with:** single-source-of-truth
-- **Effort:** S
 
 ### TOOL-32 · P3 · movie commands define their CLI twice and the copies have drifted
 
 - **Area:** movies · cli
-- **Where:** src/tool/movies/cli.py:203-226, src/tool/movies/encode.py:1967-2017, src/tool/movies/loudnorm.py:197, src/tool/movies/merge_srt.py:389, src/tool/movies/scan_encodes.py:265, src/tool/movies/scraper.py:1273, src/tool/movies/generate_movie_library.py:488
-- **Problem:** Each of these modules keeps its own argparse `main()` and `__main__` guard alongside the `tool movies` parser in cli.py. The copies already disagree: `tool movies encode --help` says `--tmp-dir` 'defaults to the system temp directory' (cli.py:225), while encode.py's own parser and `_make_staging` (encode.py:1298-1305) stage beside the destination. No source, test, or doc invokes the module mains (`rg 'encode\.main|loudnorm\.main|merge_srt\.main|scan_encodes\.main|scraper\.main|generate_movie_library\.main' src tests` is empty).
+- **Where:** src/tool/movies/cli.py:55-78, src/tool/movies/encode.py:1967-2017, src/tool/movies/loudnorm.py:197, src/tool/movies/merge_srt.py:389, src/tool/movies/scan_encodes.py:265, src/tool/movies/generate_movie_library.py:520
+- **Problem:** Each of these modules keeps its own argparse `main()` and `__main__` guard alongside the `tool movies` parser in cli.py. The copies already disagree: `tool movies encode --help` says `--tmp-dir` 'defaults to the system temp directory' (cli.py:94), while encode.py's own parser and `_make_staging` (encode.py:1298-1305) stage beside the destination. No source, test, or doc invokes the module mains (`rg 'encode\.main|loudnorm\.main|merge_srt\.main|scan_encodes\.main|generate_movie_library\.main' src tests` is empty).
 - **Recommendation:** Delete the module-level parsers and `__main__` guards after confirming no external caller (dead-code-archaeology), leaving cli.py as the only CLI definition, and correct the `--tmp-dir` help. Accept: `rg -n '__main__' src/tool/movies` is empty and `tool movies encode --help` describes destination-local staging.
 - **Fix with:** single-source-of-truth
 - **Effort:** M
@@ -61,7 +43,7 @@ Next: 41
 
 - **Area:** cli · startup
 - **Where:** src/tool/cli.py, src/tool/movies/cli.py
-- **Problem:** `tool.cli` imports the movies package eagerly, and its cli.py imports every implementation module (scraper, serve, encode, scan and so on) so it can register handlers. On 2026-11-20 `python -X importtime -m tool --help` attributed 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46-0.55 s wall for `--help` (5 runs, macOS arm64, host load 39, so absolute numbers are noisy). The music package has since left the repository, so the cost is remeasurable and lower. Every invocation, including `--help` and `sd`, still pays it.
+- **Problem:** `tool.cli` imports the movies package eagerly, and its cli.py imports every implementation module (encode, scan, verified_movie and so on) so it can register handlers. On 2026-11-20 `python -X importtime -m tool --help` attributed 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46-0.55 s wall for `--help` (5 runs, macOS arm64, host load 39, so absolute numbers are noisy). The music package has since left the repository, so the cost is remeasurable and lower. Every invocation, including `--help` and `sd`, still pays it.
 - **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
 - **Fix with:** make-it-fast
 - **Effort:** S
@@ -75,20 +57,11 @@ Next: 41
 - **Fix with:** none
 - **Effort:** S
 
-### TOOL-37 · P4 · browser setup failures leak tabs and the browser
-
-- **Area:** movies · scrape
-- **Where:** src/tool/movies/scraper.py:1072-1077, src/tool/movies/scraper.py:1211-1258
-- **Problem:** The crawl's cleanup `finally` starts only after the browser and every worker and discovery tab exist; if a later `new_tab()` raises, earlier tabs and the managed browser stay open and the DB connection is not closed. Read-only; not induced against a real browser.
-- **Recommendation:** Acquire resources under an `AsyncExitStack` (or open the `try` before the first acquisition). Accept: a fake browser that fails on the third `new_tab()` and asserts all earlier tabs and the browser were closed.
-- **Fix with:** lifecycle-concurrency
-- **Effort:** S
-
 ### TOOL-39 · P4 · no benchmark covers the outcomes toolbox's own code decides
 
 - **Area:** bench · coverage
 - **Where:** repository (no bench target or harness); AGENTS.md `## Verification` (performance workload: none)
-- **Problem:** No representative benchmark covers CLI startup or movies serve search latency. Regressions in these paths are difficult to detect and attribute.
-- **Recommendation:** When changing these paths, add representative paired workloads for CLI startup and movies serve search with completed-work checks and interleaved baseline and candidate samples; use profiling and query plans for attribution.
+- **Problem:** No representative benchmark covers CLI startup. Regressions in these paths are difficult to detect and attribute.
+- **Recommendation:** When changing these paths, add a representative paired workload for CLI startup with a completed-work check and interleaved baseline and candidate samples; use profiling and query plans for attribution.
 - **Fix with:** make-it-fast
 - **Effort:** M
