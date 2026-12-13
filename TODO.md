@@ -12,15 +12,6 @@ Next: 41
 - **Fix with:** os-boundaries
 - **Effort:** M
 
-### TOOL-36 · P3 · every command imports all movie modules before parsing
-
-- **Area:** cli · startup
-- **Where:** src/tool/cli.py, src/tool/movies/cli.py
-- **Problem:** `tool.cli` imports the movies package eagerly, and its cli.py imports every implementation module (encode, scan, verified_movie and so on) so it can register handlers. On 2026-11-20 `python -X importtime -m tool --help` attributed 257 ms cumulative to `tool.cli` (`tool.music.cli` 129 ms, `tool.movies.cli` 92 ms) out of 0.46-0.55 s wall for `--help` (5 runs, macOS arm64, host load 39, so absolute numbers are noisy). The music package has since left the repository, so the cost is remeasurable and lower. Every invocation, including `--help` and `sd`, still pays it.
-- **Recommendation:** Register subcommands with handler names and import the implementation module inside the handler (argparse `set_defaults(handler=...)` with a small lazy wrapper), keeping parser construction import-light. Accept: `python -X importtime -m tool --help` shows `tool.cli` under 50 ms cumulative on a quiet host, the parser tests and `make test` pass, and 5 interleaved paired runs of `tool --help` before and after show the ratio.
-- **Fix with:** make-it-fast
-- **Effort:** S
-
 ### TOOL-40 · P3 · restore hosted qualification for Linux and macOS
 
 - **Area:** verification · hosted runs
