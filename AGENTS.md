@@ -20,7 +20,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
   - `sd` disk qualification and erase: `tests/test_sd.py`, `tests/test_sd_geometry.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio: `tests/test_fio_integration.py` (skips without fio 3.42+).
   - Verified movie optimization, preservation, and idempotence: `tests/movies/test_verified_movie.py`; legacy `encode`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
-  - Performance workload: none. Commands are bounded by FFmpeg, fio and remote APIs, not by toolbox code.
+  - CLI startup benchmark: `bench/cli_startup.py` (paired interleaved runs with completed-work checks; `tests/test_bench_cli_startup.py` covers its checks). Encode work itself is bounded by FFmpeg, fio and remote APIs, not by toolbox code.
 - No vendored trees.
 
 ## Invariants

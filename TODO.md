@@ -21,11 +21,3 @@ Next: 41
 - **Fix with:** none
 - **Effort:** S
 
-### TOOL-39 · P4 · no benchmark covers the outcomes toolbox's own code decides
-
-- **Area:** bench · coverage
-- **Where:** repository (no bench target or harness); AGENTS.md `## Verification` (performance workload: none)
-- **Problem:** No representative benchmark covers CLI startup. Regressions in these paths are difficult to detect and attribute.
-- **Recommendation:** When changing these paths, add a representative paired workload for CLI startup with a completed-work check and interleaved baseline and candidate samples; use profiling and query plans for attribution.
-- **Fix with:** make-it-fast
-- **Effort:** M
