@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +25,7 @@ from tool.movies.publish import (
 OPTIMIZER_TAG = "toolbox_optimizer"
 PROVENANCE_VERSION = 2
 OPTIMIZE_POLICY_ID = "vmaf-95-90-savings-10"
-CONVERT_POLICY_ID = "vmaf-95-90-nofloor"
+CONVERT_POLICY_ID = "vmaf-95-90-growth-2.5x"
 LEGACY_OPTIMIZER_POLICY = "vmaf-95-90-savings-10-v1"
 AAC_COPY_PROFILES = {"LC", "HE-AAC", "HE-AACv2"}
 AUDIO_COPY_CODECS = {"ac3", "eac3", "alac", "mp3"}
@@ -346,9 +347,10 @@ def encode_sidecar(movie: Movie, external: list[probe.ProbeStream], sidecar: Pat
     validate_tracks([(track, track.codec_name) for track in external], probe.ffprobe(sidecar).streams)
 
 
-def optimize_file(
+def attempt_qualifying(
     movie: Movie, directory: Path, output: Path, embedded: list[probe.ProbeStream],
-    external_size: int, source_size: int,
+    source_size: int, external_size: int, *,
+    optimize: bool, accept: Callable[[int, int], bool], attempt_note: str, final_note: str,
 ) -> bool:
     model = quality.Model.select(movie.video)
     search_scenes, holdout_scenes = quality.scenes(movie.duration, quality.fps(movie.video))
@@ -362,20 +364,22 @@ def optimize_file(
     if not settings:
         print(f"{movie.path}: no sampled setting met the VMAF policy ({model.name}); kept original")
         return False
+    policy = OPTIMIZE_POLICY_ID if optimize else CONVERT_POLICY_ID
+
     def attempt_marker(setting: int) -> str:
         frames = search_scenes[0].frames if search_scenes else 0
-        return provenance(OPTIMIZE_POLICY_ID, model, f"q{setting}-scenes{len(search_scenes)}x{frames}")
+        return provenance(policy, model, f"q{setting}-scenes{len(search_scenes)}x{frames}")
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         holdout = pool.submit(quality.reel, movie.path, movie.video, holdout_scenes, directory, "holdout")
-        encode_full(movie, embedded, settings[0], output, optimize=True, marker=attempt_marker(settings[0]))
+        encode_full(movie, embedded, settings[0], output, optimize=optimize, marker=attempt_marker(settings[0]))
         reference = holdout.result()
     for attempt, setting in enumerate(settings):
         if attempt:
-            encode_full(movie, embedded, setting, output, optimize=True, marker=attempt_marker(setting))
+            encode_full(movie, embedded, setting, output, optimize=optimize, marker=attempt_marker(setting))
         output_size = output.stat().st_size + external_size
-        if not quality.accepts_size(source_size, output_size):
-            print(f"{movie.path}: q={setting} did not save 10%; trying next qualifying setting if available")
+        if not accept(source_size, output_size):
+            print(f"{movie.path}: q={setting} {attempt_note}; trying next qualifying setting if available")
             continue
         encoded = Movie.read(output)
         distorted = quality.reel(output, encoded.video, holdout_scenes, directory, "actual")
@@ -387,41 +391,38 @@ def optimize_file(
         )
         if fidelity.qualifies:
             return True
-    print(f"{movie.path}: no final encode met both gates; kept original")
+    print(f"{movie.path}: no final encode {final_note}; kept original")
     return False
+
+
+def optimize_file(
+    movie: Movie, directory: Path, output: Path, embedded: list[probe.ProbeStream],
+    external_size: int, source_size: int,
+) -> bool:
+    return attempt_qualifying(
+        movie, directory, output, embedded, source_size, external_size, optimize=True,
+        accept=quality.accepts_size, attempt_note="did not save 10%", final_note="met both gates",
+    )
 
 
 def convert_file(
     movie: Movie, directory: Path, output: Path, embedded: list[probe.ProbeStream],
     external_size: int, source_size: int,
 ) -> bool:
-    model = quality.Model.select(movie.video)
     if remuxable_video(movie.video):
+        model = quality.Model.select(movie.video)
         encode_full(
             movie, embedded, 0, output, optimize=False,
             marker=provenance(CONVERT_POLICY_ID, model, "copy"), copy_video=True,
         )
         print(f"{movie.path}: video stream-copied; fidelity trivially preserved")
         return True
-    _, holdout_scenes = quality.scenes(movie.duration, quality.fps(movie.video))
-    reference = quality.reel(movie.path, movie.video, holdout_scenes, directory, "holdout")
-    encode_full(
-        movie, embedded, quality.QUALITIES[-1], output, optimize=False,
-        marker=provenance(CONVERT_POLICY_ID, model, f"q{quality.QUALITIES[-1]}"),
+    return attempt_qualifying(
+        movie, directory, output, embedded, source_size, external_size, optimize=False,
+        accept=quality.within_growth_ceiling,
+        attempt_note=f"grew past {quality.CONVERT_GROWTH_CEILING}× the source",
+        final_note="met the fidelity gate within the growth ceiling",
     )
-    output_size = output.stat().st_size + external_size
-    encoded = Movie.read(output)
-    distorted = quality.reel(output, encoded.video, holdout_scenes, directory, "actual")
-    fidelity = quality.score_reels(distorted, reference, model, directory)
-    distorted.path.unlink()
-    print(
-        f"{movie.path}: q={quality.QUALITIES[-1]}, {model.name} holdout mean={fidelity.mean:.2f}, "
-        f"p5={fidelity.fifth_percentile:.2f}, savings={(1 - output_size / source_size):.1%}"
-    )
-    if fidelity.qualifies:
-        return True
-    print(f"{movie.path}: no qualifying encode; kept original")
-    return False
 
 
 def process(path: Path, helper_dir: Path, *, optimize: bool, in_place: bool) -> None:

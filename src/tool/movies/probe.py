@@ -17,6 +17,10 @@ HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v", ".ts", ".wmv", ".flv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
 
+# AVFoundation has no decoder for AV1 or VP9, so AVKit players such as view cannot
+# open a container holding them regardless of container or bitrate.
+AVFOUNDATION_VIDEO_CODECS = frozenset({"h264", "hevc", "mpeg4"})
+
 # BPP low-side checks are normalized against this 1080p reference so SD content
 # is not penalized as thin. High-side checks also consider raw BPP because excess
 # bits at SD still translate directly into wasted file size.

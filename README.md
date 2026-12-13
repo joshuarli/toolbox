@@ -16,7 +16,7 @@ uv run tool --help
 
 Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/sd.md).
 
-A normal `tool sd` run erases the selected whole disk. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` if Apple-native playback matters more than size.
+A normal `tool sd` run erases the selected whole disk. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 2.5× the source.
 
 ## Configuration and data
 

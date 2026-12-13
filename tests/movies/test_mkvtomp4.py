@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tool.movies import mkvtomp4, publish
-from tool.movies.probe import ProbeStream
+from tool.movies.probe import ProbeFormat, ProbeInfo, ProbeStream
 
 from .conftest import FIXTURE_DIR
 
@@ -126,6 +126,17 @@ def test_unsupported_video_codec() -> None:
     report, issues = mkvtomp4.plan(path)
     assert len(issues) == 1
     assert "mpeg2video" in issues[0]
+    assert len(report["block"]) == 1
+
+
+@pytest.mark.parametrize("codec", ["av1", "vp9"])
+def test_avfoundation_undecodable_video_blocked(monkeypatch, codec: str) -> None:
+    """AV1 and VP9 cannot be copied into an MP4 that AVFoundation can play."""
+    video = ProbeStream(index=0, codec_type="video", codec_name=codec, pix_fmt="yuv420p")
+    info = ProbeInfo([video], ProbeFormat(raw={"format_name": "matroska,webm"}))
+    monkeypatch.setattr(mkvtomp4, "ffprobe", lambda _path: info)
+    report, issues = mkvtomp4.plan(Path("clip.mkv"))
+    assert issues == [f"video codec AVFoundation cannot decode: {codec}"]
     assert len(report["block"]) == 1
 
 

@@ -20,6 +20,7 @@ FFMPEG = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
 QUALITIES = (48, 62, 76, 88, 95, 100)
 FULL_ATTEMPTS = 2
 SEARCH_WORKERS = 2
+CONVERT_GROWTH_CEILING = 2.5
 COLOR_FLAGS = {
     "color_space": "-colorspace",
     "color_primaries": "-color_primaries",
@@ -31,6 +32,10 @@ UNSPECIFIED = {"", "unknown", "unspecified", "reserved"}
 
 def accepts_size(source_size: int, output_size: int) -> bool:
     return output_size * 10 <= source_size * 9
+
+
+def within_growth_ceiling(source_size: int, output_size: int) -> bool:
+    return output_size <= source_size * CONVERT_GROWTH_CEILING
 
 
 def run(command: list[str], directory: Path | None = None, *, output: BinaryIO | None = None) -> str:

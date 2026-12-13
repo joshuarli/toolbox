@@ -14,6 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tool.movies import probe
 from tool.movies.publish import atomic_replace, source_identity
 
 # Map common filename language tags to ISO 639-2/B codes.
@@ -238,6 +239,17 @@ def merge_one(video_path: Path, srt_path: Path, sub_charenc: str | None = None) 
     suffix = video_path.suffix.lower()
     is_mp4 = suffix == ".mp4"
 
+    try:
+        info = probe.ffprobe(video_path)
+    except (OSError, RuntimeError) as error:
+        print(f"  Could not probe video file: {error}", file=sys.stderr)
+        return False
+    video = info.first_video
+    if video is None or video.codec_name not in probe.AVFOUNDATION_VIDEO_CODECS:
+        codec = video.codec_name if video is not None else "no video track"
+        print(f"  Refusing {video_path.name}: {codec} cannot be played by AVFoundation", file=sys.stderr)
+        return False
+
     # Reject SRT files that aren't valid text (all nulls, binary garbage, etc.).
     try:
         raw = srt_path.read_bytes()
@@ -262,15 +274,7 @@ def merge_one(video_path: Path, srt_path: Path, sub_charenc: str | None = None) 
 
     # The new SRT stream will be the N-th subtitle stream in the output,
     # where N = number of existing subtitle streams (0-indexed).
-    n_subs = 0
-    if lang is not None and lang:
-        try:
-            from tool.movies import probe
-
-            info = probe.ffprobe(video_path)
-            n_subs = len(info.subtitle_streams)
-        except Exception:
-            pass
+    n_subs = len(info.subtitle_streams) if lang is not None else 0
 
     if is_mp4:
         # MP4 only supports mov_text; convert all subtitle streams.

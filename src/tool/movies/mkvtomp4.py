@@ -10,7 +10,8 @@ sidecar files, one per stream.
 
 Refuses to operate on:
   - Non-MKV containers
-  - Files with unsupported video codecs (vp8, theora, vc1, wmv, etc.)
+  - Files whose video codec AVFoundation cannot decode (mpeg2, vp9, av1,
+    theora, vc1, wmv, etc.), since the MP4 would not play in Apple players
   - Files with no video stream
 
 Dry run (default) prints what would happen; --apply performs the remux
@@ -23,19 +24,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tool.movies.probe import ProbeInfo, ProbeStream, ffprobe, is_image_video_stream
+from tool.movies.probe import (
+    AVFOUNDATION_VIDEO_CODECS,
+    ProbeInfo,
+    ProbeStream,
+    ffprobe,
+    is_image_video_stream,
+)
 from tool.movies.publish import publish_outputs
 
 # ── codec support matrices for MP4 remux ────────────────────────────────
-
-# Video codecs ffmpeg can copy into MP4 without re-encoding.
-MP4_VIDEO_CODECS = {
-    "h264",
-    "hevc",
-    "mpeg4",
-    "vp9",
-    "av1",
-}
 
 # Audio codecs ffmpeg can copy into MP4 without re-encoding.
 MP4_AUDIO_CODECS = {
@@ -166,11 +164,11 @@ def plan(path: Path) -> tuple[Report, list[str]]:
             if is_image_video_stream(stream):
                 # Embedded cover art / thumbnail — ignore (MP4 doesn't need it).
                 continue
-            if codec in MP4_VIDEO_CODECS:
+            if codec in AVFOUNDATION_VIDEO_CODECS:
                 report["mp4"].append((label, stream, None))
             else:
                 report["block"].append((label, stream, None))
-                issues.append(f"unsupported video codec: {stream.codec_name}")
+                issues.append(f"video codec AVFoundation cannot decode: {stream.codec_name}")
 
         elif stream.codec_type == "audio":
             if codec in MP4_AUDIO_CODECS:

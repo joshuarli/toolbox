@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tool import cli
-from tool.movies import generate_movie_library, merge_srt
+from tool.movies import generate_movie_library, merge_srt, probe
 
 from .conftest import FIXTURE_DIR, ffmpeg_names
 
@@ -65,6 +65,22 @@ def test_merge_srt_success_and_failure(monkeypatch, tmp_path):
     assert video.read_bytes() == original
     assert subtitle.read_bytes() == b""
     assert trashed == ["film.srt"]
+
+
+@needs_video
+def test_merge_srt_refuses_video_avfoundation_cannot_decode(monkeypatch, tmp_path):
+    video = tmp_path / "film.mp4"
+    video.write_bytes(b"user video")
+    subtitle = tmp_path / "film.srt"
+    subtitle.write_text("1\n00:00:00,000 --> 00:00:00,900\nHello\n")
+    av1 = probe.ProbeStream(index=0, codec_type="video", codec_name="av1", pix_fmt="yuv420p")
+    monkeypatch.setattr(merge_srt.probe, "ffprobe", lambda _path: probe.ProbeInfo([av1], probe.ProbeFormat()))
+    monkeypatch.setattr(merge_srt, "trash_file", lambda _path: pytest.fail("must not trash the subtitle"))
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["movies", "merge-srt", str(tmp_path)])
+    assert exc.value.code == 1
+    assert video.read_bytes() == b"user video"
+    assert subtitle.exists()
 
 
 @needs_video

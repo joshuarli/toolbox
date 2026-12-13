@@ -26,7 +26,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 ## Invariants
 
 - `sd` runs only on physical removable or external whole disks on macOS 26+; a full run erases the target and leaves it unmounted.
-- `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires measured final holdout fidelity and the format and hardware validation but permits growth, and stream-copies delivery-grade HEVC. Neither uses a metadata quality heuristic.
+- `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires measured final holdout fidelity and the format and hardware validation, bounds growth to 2.5× the source, and stream-copies delivery-grade HEVC. Remux-only commands refuse video AVFoundation cannot decode. Neither uses a metadata quality heuristic.
 - All movie encode modes validate structure before publishing. Destructive modes require measured fidelity and savings; in-place publication never vacates the source path. New outputs are published without overwriting existing paths or exposing partially copied bytes.
 - `rename` and `mkvtomp4` default to dry-run.
 

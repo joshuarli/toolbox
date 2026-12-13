@@ -42,6 +42,8 @@ def test_size_and_frame_tail_policy():
     assert quality.accepts_size(100, 90)
     assert not quality.accepts_size(100, 91)
     assert not quality.accepts_size(100, 120)
+    assert quality.within_growth_ceiling(100, 250)
+    assert not quality.within_growth_ceiling(100, 251)
     scores = quality.Fidelity.from_frames([89] * 5 + [100] * 95)
     assert scores.mean > 95
     assert scores.fifth_percentile == 89
@@ -232,13 +234,13 @@ def test_remuxable_video():
     ))
 
 
-def test_convert_file_measures_holdout(tmp_path, monkeypatch):
+def test_convert_file_searches_within_growth_ceiling(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     source = tmp_path / "source.mkv"
-    source.write_bytes(b"s" * 100)
+    source.write_bytes(b"s" * 1000)
     video = probe.ProbeStream(
-        index=0, codec_name="mpeg2video", codec_type="video", pix_fmt="yuv420p", avg_frame_rate="24/1",
+        index=0, codec_name="av1", codec_type="video", pix_fmt="yuv420p", avg_frame_rate="24/1",
     )
     movie = SimpleNamespace(
         path=source, video=video, duration=2.0,
@@ -251,21 +253,34 @@ def test_convert_file_measures_holdout(tmp_path, monkeypatch):
         scratch.touch()
         return quality.Reel(scratch, stream, (0.2,))
 
-    def encode_full(movie, embedded, chosen, output, *, optimize, marker, copy_video=False):
-        output.write_bytes(b"x" * 90)
+    def encode_candidate(_reference, directory, parameter):
+        return quality.Candidate(parameter, parameter, directory / "candidate.mp4")
+
+    encode_full = []
+    output_bytes = {48: 2600, 62: 1500}
+
+    def staged_encode(movie, embedded, chosen, output, *, optimize, marker, copy_video=False):
+        encode_full.append(chosen)
+        output.write_bytes(b"x" * output_bytes[chosen])
 
     monkeypatch.setattr(quality, "reel", reel)
-    monkeypatch.setattr(verified_movie, "encode_full", encode_full)
+    monkeypatch.setattr(quality, "encode_candidate", encode_candidate)
+    monkeypatch.setattr(quality, "evaluate_candidate", lambda *_args: quality.Fidelity(100, 100))
+    monkeypatch.setattr(verified_movie, "encode_full", staged_encode)
     encoded_video = probe.ProbeStream(index=0, codec_name="hevc", codec_type="video")
     monkeypatch.setattr(
         verified_movie.Movie, "read",
         lambda path: SimpleNamespace(path=path, video=encoded_video),
     )
-    output = tmp_path / "staged.mp4"
-    monkeypatch.setattr(quality, "score_reels", lambda *args: quality.Fidelity(96, 89))
-    assert not verified_movie.convert_file(movie, tmp_path, output, [], 0, 100)
     monkeypatch.setattr(quality, "score_reels", lambda *args: quality.Fidelity(96, 90))
-    assert verified_movie.convert_file(movie, tmp_path, output, [], 0, 100)
+    output = tmp_path / "staged.mp4"
+    assert verified_movie.convert_file(movie, tmp_path, output, [], 0, 1000)
+    assert encode_full == [48, 62]
+
+    encode_full.clear()
+    output_bytes[62] = 2600
+    assert not verified_movie.convert_file(movie, tmp_path, output, [], 0, 1000)
+    assert encode_full == [48, 62]
 
 
 def test_validate_tracks_rejects_layout_change():
