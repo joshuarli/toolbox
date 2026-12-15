@@ -13,12 +13,4 @@ Next: 41
 - **Effort:** M
 - **Blocked by:** hardware: SD reader attached to this host showing which diskutil field is a stable unique identity
 
-### TOOL-40 · P3 · restore hosted qualification for Linux and macOS
-
-- **Area:** verification · hosted runs
-- **Where:** .github/workflows/ci.yml; https://github.com/joshuarli/toolbox/actions/runs/45438265393
-- **Problem:** The latest hosted qualification did not run: the Linux job was blocked by account billing and the macOS job was not acquired by a hosted runner. Local verification does not establish a successful hosted run.
-- **Recommendation:** Resolve account billing and runner availability, then run the existing hosted qualification and inspect the results.
-- **Fix with:** none
-- **Effort:** S
 
