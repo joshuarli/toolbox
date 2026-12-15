@@ -17,10 +17,10 @@ from tool.movies.probe import HDR_TRANSFERS, ProbeStream, ffprobe, parse_fps
 VIDEO_ENCODER = ["-c:v", "hevc_videotoolbox", "-allow_sw", "0", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]
 OPTIMIZER_SPEED = ["-prio_speed", "1"]
 FFMPEG = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y"]
-QUALITIES = (48, 62, 76, 88, 95, 100)
+QUALITIES = (48, 62, 69, 76, 82, 88, 95, 100)
 FULL_ATTEMPTS = 2
 SEARCH_WORKERS = 2
-CONVERT_GROWTH_CEILING = 2.5
+CONVERT_GROWTH_CEILING = 3
 COLOR_FLAGS = {
     "color_space": "-colorspace",
     "color_primaries": "-color_primaries",

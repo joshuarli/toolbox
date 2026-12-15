@@ -22,8 +22,8 @@ needs_vmaf = pytest.mark.skipif("libvmaf" not in ffmpeg_names("-filters"), reaso
 def test_search_uses_measured_fidelity_and_size(tmp_path):
     encoded = []
     evaluations = []
-    sizes = {48: 90, 62: 100, 76: 80, 88: 130, 95: 100, 100: 140}
-    scores = {48: (94, 92), 76: (97, 89), 95: (98, 90)}
+    sizes = {48: 90, 62: 100, 69: 85, 76: 80, 82: 120, 88: 130, 95: 100, 100: 140}
+    scores = {48: (94, 92), 69: (97, 89), 76: (97, 89), 95: (98, 90)}
 
     def encode(parameter):
         encoded.append(parameter)
@@ -35,15 +35,15 @@ def test_search_uses_measured_fidelity_and_size(tmp_path):
 
     assert quality.search(encode, evaluate, workers=1) == [95, 62]
     assert encoded == list(quality.QUALITIES)
-    assert evaluations == [76, 48, 62, 95]
+    assert evaluations == [76, 69, 48, 62, 95]
 
 
 def test_size_and_frame_tail_policy():
     assert quality.accepts_size(100, 90)
     assert not quality.accepts_size(100, 91)
     assert not quality.accepts_size(100, 120)
-    assert quality.within_growth_ceiling(100, 250)
-    assert not quality.within_growth_ceiling(100, 251)
+    assert quality.within_growth_ceiling(100, 300)
+    assert not quality.within_growth_ceiling(100, 301)
     scores = quality.Fidelity.from_frames([89] * 5 + [100] * 95)
     assert scores.mean > 95
     assert scores.fifth_percentile == 89
@@ -257,7 +257,7 @@ def test_convert_file_searches_within_growth_ceiling(tmp_path, monkeypatch):
         return quality.Candidate(parameter, parameter, directory / "candidate.mp4")
 
     encode_full = []
-    output_bytes = {48: 2600, 62: 1500}
+    output_bytes = {48: 3100, 62: 1500}
 
     def staged_encode(movie, embedded, chosen, output, *, optimize, marker, copy_video=False):
         encode_full.append(chosen)
@@ -278,7 +278,7 @@ def test_convert_file_searches_within_growth_ceiling(tmp_path, monkeypatch):
     assert encode_full == [48, 62]
 
     encode_full.clear()
-    output_bytes[62] = 2600
+    output_bytes[62] = 3100
     assert not verified_movie.convert_file(movie, tmp_path, output, [], 0, 1000)
     assert encode_full == [48, 62]
 

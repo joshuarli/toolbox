@@ -130,7 +130,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_optimize.set_defaults(handler=cmd_verified)
 
     p_convert = sub.add_parser(
-        "convert", example="tool movies convert movie.mkv", help="make a fidelity-measured hardware-validated Apple-native MP4; grows at most 2.5×",
+        "convert", example="tool movies convert movie.mkv", help="make a fidelity-measured hardware-validated Apple-native MP4; grows at most 3×",
     )
     p_convert.add_argument("paths", nargs="+", type=Path, help="movie files or directories")
     p_convert.set_defaults(handler=cmd_verified)
