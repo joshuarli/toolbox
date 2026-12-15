@@ -159,6 +159,35 @@ def test_normalize_quiet_source_is_encoded_not_skipped(monkeypatch, tmp_path: Pa
     assert (tmp_path / "quiet-loudnorm.mka").exists()
 
 
+@pytest.mark.parametrize("codec", ["av1", "vp9"])
+def test_refuses_video_avfoundation_cannot_decode(monkeypatch, tmp_path: Path, codec: str) -> None:
+    src = tmp_path / "clip.mkv"
+    src.write_bytes(b"source")
+    video = probe.ProbeStream(codec_type="video", codec_name=codec, pix_fmt="yuv420p")
+    info = probe.ProbeInfo(streams=[video], format=probe.ProbeFormat(duration=5.0))
+    monkeypatch.setattr(loudnorm.probe, "ffprobe", lambda _source: info)
+    monkeypatch.setattr(loudnorm, "measure_gain", lambda _source: pytest.fail("measured an unplayable video"))
+
+    with pytest.raises(SystemExit) as error:
+        loudnorm.normalize(src)
+
+    assert codec in str(error.value)
+    assert not (tmp_path / "clip-loudnorm.mkv").exists()
+
+
+def test_accepts_video_avfoundation_can_decode(monkeypatch, tmp_path: Path, capsys) -> None:
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"source")
+    video = probe.ProbeStream(codec_type="video", codec_name="hevc", pix_fmt="yuv420p")
+    info = probe.ProbeInfo(streams=[video], format=probe.ProbeFormat(duration=5.0))
+    monkeypatch.setattr(loudnorm.probe, "ffprobe", lambda _source: info)
+    monkeypatch.setattr(loudnorm, "measure_gain", lambda _source: (0.0, -16.0, -2.0))
+
+    loudnorm.normalize(src)
+
+    assert "Already at target loudness" in capsys.readouterr().out
+
+
 def test_failed_encode_leaves_concurrent_output_alone(monkeypatch, tmp_path: Path) -> None:
     src = tmp_path / "loud.mp4"
     src.write_bytes(b"source")

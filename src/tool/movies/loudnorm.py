@@ -168,6 +168,10 @@ def normalize(src: Path) -> None:
     except RuntimeError as e:
         sys.exit(f"Error: {e}")
 
+    video = info.first_video
+    if video is not None and video.codec_name not in probe.AVFOUNDATION_VIDEO_CODECS:
+        sys.exit(f"Error: {video.codec_name} video cannot be played by AVFoundation: {src.name}")
+
     duration = info.format.duration
 
     print("  Pass 1/2  measuring loudness...")
