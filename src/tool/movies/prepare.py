@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +30,6 @@ from tool.movies.verified_movie import (
 )
 
 PREPARED_TAG = "toolbox_prepared"
-CRFS = (26, 24, 22, 20, 18)
 SAMPLE_SECONDS = 2.0
 STYLED_SUBTITLES = {"ass", "ssa"}
 SUBTITLE_FLAGS = {"forced", "sdh", "cc"}
@@ -50,8 +50,39 @@ class Subtitle:
     charset: str | None = None
 
 
-def select_ffmpeg() -> None:
-    required = {"-filters": {"libvmaf", "showinfo", "bwdif"}, "-encoders": {"libx265", "aac_at", "mov_text"}}
+@dataclass(frozen=True)
+class Encoder:
+    """An HEVC encoder, its settings from smallest to largest output, and the fidelity its output must reach."""
+
+    codec: str
+    settings: tuple[int, ...]
+    minimum_mean: float
+    minimum_fifth_percentile: float
+    arguments: Callable[[probe.ProbeStream, int], list[str]]
+
+    def accepts(self, fidelity: quality.Fidelity) -> bool:
+        return fidelity.meets(self.minimum_mean, self.minimum_fifth_percentile)
+
+
+def videotoolbox_arguments(video: probe.ProbeStream, setting: int) -> list[str]:
+    # VideoToolbox adds Dolby Vision metadata to HLG output.
+    strip = ["-bsf:v", "dovi_rpu=strip=1"] if video.color_transfer == "arib-std-b67" else []
+    return [*quality.VIDEO_ENCODER, "-q:v", str(setting), *quality.color_args(video), *strip]
+
+
+def x265_arguments(video: probe.ProbeStream, setting: int) -> list[str]:
+    return [
+        "-c:v", "libx265", "-preset", "medium", "-crf", str(setting), "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1",
+        "-x265-params", "log-level=error", *quality.color_args(video),
+    ]
+
+
+VIDEOTOOLBOX = Encoder("hevc_videotoolbox", (46, 48, 52, 54, 56, 58, 62, 69, 76), 90, 85, videotoolbox_arguments)
+X265 = Encoder("libx265", (26, 24, 22, 20, 18), 95, 90, x265_arguments)
+
+
+def select_ffmpeg(encoder: Encoder) -> None:
+    required = {"-filters": {"libvmaf", "showinfo", "bwdif"}, "-encoders": {encoder.codec, "aac_at", "mov_text"}}
     current = shutil.which("ffmpeg")
     for directory in ([Path(current).parent] if current is not None else []) + list(FFMPEG_DIRECTORIES):
         executable = directory / "ffmpeg"
@@ -63,7 +94,7 @@ def select_ffmpeg() -> None:
         ):
             os.environ["PATH"] = f"{directory}{os.pathsep}{os.environ.get('PATH', '')}"
             return
-    raise RuntimeError("prepare needs FFmpeg with libvmaf, libx265 and aac_at: brew install ffmpeg")
+    raise RuntimeError(f"prepare needs FFmpeg with libvmaf, {encoder.codec} and aac_at: brew install ffmpeg")
 
 
 def srt_language(video: Path, srt: Path) -> str | None:
@@ -123,13 +154,6 @@ def ready(movie: Movie) -> bool:
     )
 
 
-def x265(video: probe.ProbeStream, crf: int) -> list[str]:
-    return [
-        "-c:v", "libx265", "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1",
-        "-x265-params", "log-level=error", *quality.color_args(video),
-    ]
-
-
 def packets(path: Path, index: int) -> list[tuple[float, int]]:
     rows = json.loads(quality.run([
         "ffprobe", "-v", "error", "-select_streams", str(index), "-show_entries", "packet=pts_time,size", "-of", "json", str(path),
@@ -178,28 +202,30 @@ def validate_subtitles(subtitles: list[Subtitle], output: Movie) -> None:
             raise RuntimeError(f"output changed subtitle cue timing from {subtitle.path.name}")
 
 
-def encode_smaller(movie: Movie, subtitles: list[Subtitle], directory: Path, output: Path, limit: int) -> bool:
-    """Encode at the highest CRF that meets both fidelity gates within limit bytes. False means no setting did."""
+def encode_smaller(
+    movie: Movie, subtitles: list[Subtitle], encoder: Encoder, directory: Path, output: Path, limit: int,
+) -> bool:
+    """Encode at the smallest setting that meets the encoder's fidelity gates within limit bytes. False means none did."""
     video, cadence, name = movie.video, quality.fps(movie.video), movie.path.name
     model = quality.Model.select(video)
     search_scenes, holdout_scenes = quality.scenes(movie.duration, cadence, SAMPLE_SECONDS)
     overhead = movie.path.stat().st_size - sum(size for _, size in packets(movie.path, video.index))
-    settings = []
+    settings: list[tuple[int, int]] = []
     with tempfile.TemporaryDirectory(prefix="search-", dir=directory) as workspace:
         reference = quality.reel(movie.path, video, search_scenes, Path(workspace), "search")
-        for crf in CRFS:
-            candidate = quality.encode_candidate(reference, Path(workspace), crf, x265(video, crf))
+        for setting in encoder.settings:
+            candidate = quality.encode_candidate(reference, Path(workspace), setting, encoder.arguments(video, setting))
             predicted = overhead + int(candidate.size * movie.duration * cadence / len(reference.timestamps))
             if predicted > limit:
                 break
-            if quality.evaluate_candidate(reference, model, candidate).qualifies:
-                settings.append((crf, predicted))
+            if encoder.accepts(quality.evaluate_candidate(reference, model, candidate)):
+                settings.append((setting, predicted))
                 if len(settings) == quality.FULL_ATTEMPTS:
                     break
-    for crf, predicted in settings:
-        print(f"{name}: encoding at CRF {crf}, about {predicted / 1e9:.2f} GB", flush=True)
+    for setting, predicted in settings:
+        print(f"{name}: encoding with {encoder.codec} at {setting}, about {predicted / 1e9:.2f} GB", flush=True)
         mux(movie, subtitles, [
-            *x265(video, crf), "-vf", quality.video_filter(video, "yuv420p10le"),
+            *encoder.arguments(video, setting), "-vf", quality.video_filter(video, "yuv420p10le"),
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux",
         ], output)
         if output.stat().st_size > limit:
@@ -209,21 +235,21 @@ def encode_smaller(movie: Movie, subtitles: list[Subtitle], directory: Path, out
             reference = quality.reel(movie.path, video, holdout_scenes, scratch, "reference")
             distorted = quality.reel(output, Movie.read(output).video, holdout_scenes, scratch, "distorted")
             fidelity = quality.score_reels(distorted, reference, model, scratch)
-        print(f"{name}: CRF {crf} {model.name} mean={fidelity.mean:.2f}, p5={fidelity.fifth_percentile:.2f}", flush=True)
-        if fidelity.qualifies:
+        print(f"{name}: {encoder.codec} at {setting}, {model.name} mean={fidelity.mean:.2f}, p5={fidelity.fifth_percentile:.2f}", flush=True)
+        if encoder.accepts(fidelity):
             return True
     return False
 
 
-def produce(movie: Movie, subtitles: list[Subtitle], directory: Path, output: Path) -> str:
+def produce(movie: Movie, subtitles: list[Subtitle], encoder: Encoder, directory: Path, output: Path) -> str:
     size = movie.path.stat().st_size
     if not playable(movie.video):
-        if not encode_smaller(movie, subtitles, directory, output, size * quality.CONVERT_GROWTH_CEILING):
+        if not encode_smaller(movie, subtitles, encoder, directory, output, size * quality.CONVERT_GROWTH_CEILING):
             raise RuntimeError(f"no HEVC encode met the fidelity gates within {quality.CONVERT_GROWTH_CEILING}× the source size")
         return "encoded to HEVC"
     if movie.video.codec_name == "h264":
         try:
-            if encode_smaller(movie, subtitles, directory, output, size * 9 // 10):
+            if encode_smaller(movie, subtitles, encoder, directory, output, size * 9 // 10):
                 return "encoded to HEVC"
         except RuntimeError as error:
             print(f"{movie.path.name}: cannot verify a smaller encode: {error}", file=sys.stderr)
@@ -232,7 +258,7 @@ def produce(movie: Movie, subtitles: list[Subtitle], directory: Path, output: Pa
     return "video copied unchanged"
 
 
-def prepare(path: Path, helper_directory: Path) -> None:
+def prepare(path: Path, encoder: Encoder, helper_directory: Path) -> None:
     path = path.resolve()
     movie = Movie.read(path)
     if PREPARED_TAG in movie.info.format.raw.get("tags", {}):
@@ -261,7 +287,7 @@ def prepare(path: Path, helper_directory: Path) -> None:
     with tempfile.TemporaryDirectory(prefix=".movie-", dir=path.parent) as workspace:
         directory = Path(workspace)
         staged = directory / destination.name
-        outcome = produce(movie, subtitles, directory, staged)
+        outcome = produce(movie, subtitles, encoder, directory, staged)
         output = Movie.read(staged)
         if not ready(output):
             raise RuntimeError("output is not an Apple-ready MP4")
@@ -282,9 +308,9 @@ def prepare(path: Path, helper_directory: Path) -> None:
     print(f"{path.name}: wrote {destination.name}, {outcome}, {before / 1e9:.2f} → {after / 1e9:.2f} GB", flush=True)
 
 
-def prepare_paths(paths: list[Path]) -> None:
+def prepare_paths(paths: list[Path], encoder: Encoder = VIDEOTOOLBOX) -> None:
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    select_ffmpeg()
+    select_ffmpeg(encoder)
     sources = collect_sources(paths)
     if not sources:
         raise RuntimeError("no movies found")
@@ -292,7 +318,7 @@ def prepare_paths(paths: list[Path]) -> None:
     with tempfile.TemporaryDirectory(prefix="tool-movies-") as workspace:
         for path in sources:
             try:
-                prepare(path, Path(workspace))
+                prepare(path, encoder, Path(workspace))
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(f"{path.name}: {error}", file=sys.stderr)
                 failed = True

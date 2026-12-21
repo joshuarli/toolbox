@@ -61,7 +61,10 @@ class Fidelity:
 
     @property
     def qualifies(self) -> bool:
-        return self.mean >= 95 and self.fifth_percentile >= 90
+        return self.meets(95, 90)
+
+    def meets(self, mean: float, fifth_percentile: float) -> bool:
+        return self.mean >= mean and self.fifth_percentile >= fifth_percentile
 
 
 @dataclass(frozen=True)

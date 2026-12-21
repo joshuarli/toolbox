@@ -6,23 +6,28 @@ Local movie commands use `ffmpeg` and `ffprobe`. Apple-native output requires ma
 
 `tool movies prepare PATH...` writes `<stem>.mp4` beside each movie, searching directories recursively. An MP4 source that needs work gets `<stem>-prepared.mp4`. It never overwrites or deletes anything; prepared or already Apple-ready files are skipped on a rerun.
 
-**Video.** H.264 is re-encoded to 10-bit HEVC with x265 (`medium`) when the result passes the VMAF gates below (mean ≥95, fifth percentile ≥90) and is at least 10% smaller. Otherwise its video is copied unchanged, as is HEVC that Apple players can decode. Video they cannot decode is always re-encoded, up to 3× the source size. The CRF is the highest of 26, 24, 22, 20 and 18 that passes on eight sampled scenes. The finished file is then measured on eight other scenes, and the next lower CRF is tried once if it misses.
+**Video.** H.264 is re-encoded to 10-bit HEVC with VideoToolbox when the result passes a VMAF gate (mean ≥90, fifth percentile ≥85) and is at least 10% smaller. Otherwise its video is copied unchanged, as is HEVC that Apple players can decode. Video they cannot decode is always re-encoded, up to 3× the source size. The smallest passing setting is chosen on eight sampled scenes. The finished file is then measured on eight other scenes, and the next setting is tried once if it misses.
+
+`--ffmpeg-only` encodes on the CPU with FFmpeg's x265 (`medium`, CRF 26 to 18) and requires VMAF mean ≥95 and fifth percentile ≥90. It gives better quality for the size but is several times slower. The size rules are the same.
 
 **Subtitles.** `movie.srt` and language-suffixed files such as `movie.en.srt` or `movie.pt-BR.forced.srt` become embedded tracks, the first one on by default. Without a suffix the language is recorded as undetermined. Embedded text subtitles are converted as well. Image subtitles, and the styled originals of ASS subtitles with their fonts, go to a same-stem `.mks`. Cover art and data tracks are left out, with a message.
 
 **Checks.** Before publication the output passes the track, timing, chapter, color and hardware-decode checks used by `optimize`, and every SRT cue must appear at its original time.
 
-`prepare` uses the `ffmpeg` on `PATH` if it has libvmaf, libx265 and AudioToolbox AAC, and otherwise an installed Homebrew one, linked or not.
+`prepare` uses the `ffmpeg` on `PATH` if it has libvmaf, AudioToolbox AAC and the selected encoder, and otherwise an installed Homebrew one, linked or not.
 
-x265 is used here because VideoToolbox could not pass the gates and save space on typical web releases. Measured on eight three-second scenes per movie (M5 Max, busy host, Homebrew FFmpeg, `vmaf_v1.0.16_3d0h`):
+The VideoToolbox gate is lower than the one `optimize` uses because VideoToolbox could not reach 95/90 and save space on typical web releases. Video bitrates on eight three-second scenes per movie (M5 Max, busy host, Homebrew FFmpeg, `vmaf_v1.0.16_3d0h`, mean / p5):
 
-| Source | VideoToolbox, lowest passing | x265 `medium`, CRF 22 |
+| H.264 source, bitrate with audio | VideoToolbox, smallest passing 90/85 | x265 `medium`, CRF 22 |
 |---|---:|---:|
-| 1080p H.264, 5.39 Mb/s with audio | 7.74 Mb/s (q=62) | 3.86 Mb/s, 95.75 / 92.20 |
-| 720p H.264, 3.19 Mb/s with audio | 3.67 Mb/s (q=62) | 1.52 Mb/s, 95.34 / 93.67 |
-| Grainy 1080p H.264, 4.64 Mb/s with audio | 15.77 Mb/s (q=69) | 5.63 Mb/s, 94.15 / 91.01: copied |
+| 1080p, 5.39 Mb/s | 2.64 Mb/s (q=48), 90.73 / 85.69 | 3.86 Mb/s, 95.75 / 92.20 |
+| 720p, 3.19 Mb/s | 1.48 Mb/s (q=52), 90.69 / 87.37 | 1.52 Mb/s, 95.34 / 93.67 |
+| 1080p, 5.52 Mb/s | 4.53 Mb/s (q=48), 91.93 / 86.49 | not measured |
+| 1080p, 4.88 Mb/s | 3.55 Mb/s (q=48), 91.45 / 85.73 | not measured |
+| 1080p, 5.49 Mb/s | 4.94 Mb/s (q=52), 90.54 / 85.97: copied | not measured |
+| Grainy 1080p, 4.64 Mb/s | none up to q=58: copied | 5.63 Mb/s, 94.15 / 91.01: copied |
 
-x265 `medium` ran at about 45–75 fps at 1080p, against about 430 fps for VideoToolbox, so a feature-length re-encode takes tens of minutes.
+VideoToolbox encoded 1080p at about 430–460 fps and x265 at about 45–75 fps.
 
 ## Apple-native output
 

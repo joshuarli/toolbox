@@ -18,7 +18,7 @@ def cmd_prepare(args: argparse.Namespace) -> None:
     from tool.movies import prepare
 
     try:
-        prepare.prepare_paths(args.paths)
+        prepare.prepare_paths(args.paths, prepare.X265 if args.ffmpeg_only else prepare.VIDEOTOOLBOX)
     except (OSError, RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from error
 
@@ -139,6 +139,10 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "run the command again to continue.",
     )
     p_prepare.add_argument("paths", nargs="+", type=Path, help="movie files or directories")
+    p_prepare.add_argument(
+        "--ffmpeg-only", action="store_true",
+        help="encode on the CPU with FFmpeg's x265 instead of VideoToolbox: far slower, but smaller for its quality and held to a higher fidelity gate",
+    )
     p_prepare.set_defaults(handler=cmd_prepare)
 
     p_optimize = sub.add_parser(

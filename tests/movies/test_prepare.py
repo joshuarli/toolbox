@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from tool import cli
 from tool.movies import movie_quality as quality
 from tool.movies import prepare, probe
 from tool.movies.verified_movie import Movie, validate_preserved
@@ -21,7 +22,8 @@ SRT = "1\n00:00:00,500 --> 00:00:01,000\nOlá\n\n2\n00:00:01,500 --> 00:00:02,50
 def capable_ffmpeg(monkeypatch):
     monkeypatch.setenv("PATH", os.environ["PATH"])
     try:
-        prepare.select_ffmpeg()
+        prepare.select_ffmpeg(prepare.VIDEOTOOLBOX)
+        prepare.select_ffmpeg(prepare.X265)
     except RuntimeError as error:
         pytest.skip(str(error))
 
@@ -45,14 +47,16 @@ def test_srt_belongs_to_video_with_same_name_or_language_suffix(tmp_path, name, 
 
 
 @needs_apple
-def test_directory_merges_srt_and_shrinks_bloated_video_once(tmp_path, capable_ffmpeg, capsys):
+@pytest.mark.parametrize(("options", "codec"), [([], "hevc_videotoolbox"), (["--ffmpeg-only"], "libx265")])
+def test_directory_merges_srt_and_shrinks_bloated_video_once(tmp_path, capable_ffmpeg, capsys, options, codec):
     source = tmp_path / "film (1080p).mkv"
     make_movie(source, 4)
     srt = source.with_suffix(".srt")
     srt.write_text(SRT)
 
-    prepare.prepare_paths([tmp_path])
+    cli.main(["movies", "prepare", *options, str(tmp_path)])
 
+    assert f"encoding with {codec}" in capsys.readouterr().out
     output = Movie.read(source.with_suffix(".mp4"))
     assert output.video.codec_name == "hevc"
     assert prepare.ready(output)

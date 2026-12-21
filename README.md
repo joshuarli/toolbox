@@ -22,6 +22,6 @@ A normal `tool sd` run erases the selected whole disk. `uv run tool movies prepa
 
 - `movies generate-library` needs a TMDb API key in `TMDB_API_KEY`; when unset, the key is read from `vault`.
 - Movie data defaults to `~/.local/share/tool/movies` (`XDG_DATA_HOME` respected); `MOVIES_DATA_DIR` overrides it.
-- Movie optimization requires macOS, a Swift compiler and FFmpeg with VideoToolbox, AudioToolbox, and libvmaf (for example, Homebrew FFmpeg); `movies prepare` also needs libx265. See the [encoding guide](docs/movies-encoding.md).
+- Movie optimization requires macOS, a Swift compiler and FFmpeg with VideoToolbox, AudioToolbox, and libvmaf (for example, Homebrew FFmpeg); `movies prepare --ffmpeg-only` also needs libx265. See the [encoding guide](docs/movies-encoding.md).
 
 This repository does not declare a license.
