@@ -6,7 +6,7 @@ Local movie commands use `ffmpeg` and `ffprobe`. Apple-native output requires ma
 
 `tool movies prepare PATH...` writes `<stem>.mp4` beside each movie, searching directories recursively. An MP4 source that needs work gets `<stem>-prepared.mp4`. It never overwrites or deletes anything; prepared or already Apple-ready files are skipped on a rerun.
 
-**Video.** H.264 is re-encoded to 10-bit HEVC with VideoToolbox when the result passes a VMAF gate (mean ≥90, fifth percentile ≥85) and is at least 10% smaller. Otherwise its video is copied unchanged, as is HEVC that Apple players can decode. Video they cannot decode is always re-encoded, up to 3× the source size. The smallest passing setting is chosen on eight sampled scenes. The finished file is then measured on eight other scenes, and the next setting is tried once if it misses.
+**Video.** H.264 is re-encoded to 10-bit HEVC with VideoToolbox when the result passes a VMAF gate (mean ≥90, fifth percentile ≥85) and is at least 10% smaller. Otherwise its video is copied unchanged, as is HEVC that Apple players can decode. Video they cannot decode is always re-encoded, up to 3× the source size. The smallest passing setting is chosen on eight sampled scenes. Sampled sizes run high (by up to 1.5× in practice), so they only rule out clear misses; the finished file's size decides. That file is then measured on eight other scenes, and the next passing setting is tried once if it misses.
 
 `--ffmpeg-only` encodes on the CPU with FFmpeg's x265 (`medium`, CRF 26 to 18) and requires VMAF mean ≥95 and fifth percentile ≥90. It gives better quality for the size but is several times slower. The size rules are the same.
 
@@ -23,8 +23,8 @@ The VideoToolbox gate is lower than the one `optimize` uses because VideoToolbox
 | 1080p, 5.39 Mb/s | 2.64 Mb/s (q=48), 90.73 / 85.69 | 3.86 Mb/s, 95.75 / 92.20 |
 | 720p, 3.19 Mb/s | 1.48 Mb/s (q=52), 90.69 / 87.37 | 1.52 Mb/s, 95.34 / 93.67 |
 | 1080p, 5.52 Mb/s | 4.53 Mb/s (q=48), 91.93 / 86.49 | not measured |
-| 1080p, 4.88 Mb/s | 3.55 Mb/s (q=48), 91.45 / 85.73 | not measured |
-| 1080p, 5.49 Mb/s | 4.94 Mb/s (q=52), 90.54 / 85.97: copied | not measured |
+| 1080p, 4.88 Mb/s | 3.55 Mb/s (q=48), 91.45 / 85.73; full encodes missed the gate or size: copied | not measured |
+| 1080p, 5.49 Mb/s | 4.94 Mb/s (q=52), 90.54 / 85.97; full encode saved under 10%: copied | not measured |
 | Grainy 1080p, 4.64 Mb/s | none up to q=58: copied | 5.63 Mb/s, 94.15 / 91.01: copied |
 
 VideoToolbox encoded 1080p at about 430–460 fps and x265 at about 45–75 fps.

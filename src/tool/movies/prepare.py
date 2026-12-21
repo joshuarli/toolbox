@@ -31,6 +31,7 @@ from tool.movies.verified_movie import (
 
 PREPARED_TAG = "toolbox_prepared"
 SAMPLE_SECONDS = 2.0
+PREDICTION_SLACK = 1.5
 STYLED_SUBTITLES = {"ass", "ssa"}
 SUBTITLE_FLAGS = {"forced", "sdh", "cc"}
 PLAYABLE_PIXELS = {"h264": {"yuv420p", "yuvj420p"}, "hevc": {"yuv420p", "yuv420p10le"}}
@@ -216,7 +217,8 @@ def encode_smaller(
         for setting in encoder.settings:
             candidate = quality.encode_candidate(reference, Path(workspace), setting, encoder.arguments(video, setting))
             predicted = overhead + int(candidate.size * movie.duration * cadence / len(reference.timestamps))
-            if predicted > limit:
+            # Sampled scenes have predicted up to 1.5 times the size of the finished file.
+            if predicted > limit * PREDICTION_SLACK:
                 break
             if encoder.accepts(quality.evaluate_candidate(reference, model, candidate)):
                 settings.append((setting, predicted))
