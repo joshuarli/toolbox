@@ -21,6 +21,7 @@ def test_help_avoids_heavy_movie_and_sd_imports() -> None:
         "tool.movies.loudnorm",
         "tool.movies.merge_srt",
         "tool.movies.mkvtomp4",
+        "tool.movies.prepare",
         "tool.movies.scan_encodes",
         "tool.sd.core",
         "tool.sd.macos",

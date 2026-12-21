@@ -16,12 +16,12 @@ uv run tool --help
 
 Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/sd.md).
 
-A normal `tool sd` run erases the selected whole disk. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
+A normal `tool sd` run erases the selected whole disk. `uv run tool movies prepare DIR` turns a directory of movies and matching `.srt` files into Apple-ready MP4s. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
 
 ## Configuration and data
 
 - `movies generate-library` needs a TMDb API key in `TMDB_API_KEY`; when unset, the key is read from `vault`.
 - Movie data defaults to `~/.local/share/tool/movies` (`XDG_DATA_HOME` respected); `MOVIES_DATA_DIR` overrides it.
-- Movie optimization requires macOS, a Swift compiler and FFmpeg with VideoToolbox, AudioToolbox, and libvmaf (for example, Homebrew FFmpeg). See the [encoding guide](docs/movies-encoding.md).
+- Movie optimization requires macOS, a Swift compiler and FFmpeg with VideoToolbox, AudioToolbox, and libvmaf (for example, Homebrew FFmpeg); `movies prepare` also needs libx265. See the [encoding guide](docs/movies-encoding.md).
 
 This repository does not declare a license.

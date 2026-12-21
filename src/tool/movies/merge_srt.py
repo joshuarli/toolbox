@@ -103,7 +103,7 @@ LANG_MAP: dict[str, str] = {
 }
 
 
-def _detect_srt_encoding(srt_path: Path) -> str | None:
+def detect_srt_encoding(srt_path: Path) -> str | None:
     """Detect the character encoding of an SRT file.
 
     Returns an ffmpeg-compatible charset name (e.g. 'ISO-8859-1'), or None
@@ -375,7 +375,7 @@ def merge_all(directory: Path) -> None:
 
     for video_path, srt_path in pairs:
         print(f"  {video_path.name}  ←  {srt_path.name}")
-        sub_charenc = _detect_srt_encoding(srt_path)
+        sub_charenc = detect_srt_encoding(srt_path)
         try:
             srt_identity = source_identity(srt_path)
         except OSError:

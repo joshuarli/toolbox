@@ -8,6 +8,7 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 
 | Command | Use |
 |---|---|
+| `prepare` | Start here. Point it at a directory: matching `.srt` files are merged in and each movie becomes an Apple-ready MP4, smaller where measured quality allows. Sources are kept. |
 | `optimize` | Keep smaller output only if measured fidelity qualifies. Use `--in-place` to replace qualifying MP4s at their existing paths. |
 | `convert` | Write an Apple-native MP4 with measured fidelity, growing at most 3× the source. |
 | `inspect` | Report streams, color, chapters, and Apple delivery compatibility. |
@@ -24,6 +25,7 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 Examples:
 
 ```sh
+uv run tool movies prepare ~/Downloads/movies
 uv run tool movies optimize ~/Movies
 uv run tool movies convert ~/Movies/source.mkv
 uv run tool movies inspect ~/Movies/source-converted.mp4

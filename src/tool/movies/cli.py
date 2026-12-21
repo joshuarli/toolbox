@@ -14,6 +14,15 @@ def cmd_encode(args: argparse.Namespace) -> None:
         args.parser.error(str(e))
 
 
+def cmd_prepare(args: argparse.Namespace) -> None:
+    from tool.movies import prepare
+
+    try:
+        prepare.prepare_paths(args.paths)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+
+
 def cmd_verified(args: argparse.Namespace) -> None:
     from tool.movies import verified_movie
 
@@ -121,6 +130,16 @@ def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
 def configure_parser(parser: argparse.ArgumentParser) -> None:
     parser.description = "Encode, audit, and remux local video files. MOVIES_DATA_DIR overrides the movie data directory."
     sub = parser.add_subparsers(dest="movies_cmd", required=True, parser_class=CommandParser)
+
+    p_prepare = sub.add_parser(
+        "prepare", example="tool movies prepare ~/Downloads/movies",
+        help="make Apple-ready MP4s: merge matching .srt files and shrink video where measured quality holds",
+        description="Write an Apple-ready MP4 beside each movie, merging matching .srt files and shrinking video where measured "
+        "quality holds. Sources are kept. Ctrl-C discards the unfinished movie, keeps finished ones and exits 130; "
+        "run the command again to continue.",
+    )
+    p_prepare.add_argument("paths", nargs="+", type=Path, help="movie files or directories")
+    p_prepare.set_defaults(handler=cmd_prepare)
 
     p_optimize = sub.add_parser(
         "optimize", example="tool movies optimize ~/Movies", help="save space only after measuring output fidelity",

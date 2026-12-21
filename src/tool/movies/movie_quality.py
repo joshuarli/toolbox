@@ -125,13 +125,13 @@ class Scene:
     frames: int
 
 
-def scenes(duration: float, cadence: float) -> tuple[list[Scene], list[Scene]]:
+def scenes(duration: float, cadence: float, seconds: float = 0.5) -> tuple[list[Scene], list[Scene]]:
     frames = math.floor(duration * cadence + 0.001)
     if frames < 4:
         raise RuntimeError("not enough frames for disjoint quality samples")
     count = min(8, frames // 4)
     span = frames / (count * 2)
-    length = max(1, min(int(cadence / 2), int(span / 2)))
+    length = max(1, min(int(cadence * seconds), int(span / 2)))
     windows = [Scene((index * span + (span - length) / 2) / cadence, length) for index in range(count * 2)]
     return windows[::2], windows[1::2]
 
@@ -265,12 +265,15 @@ def score(distorted: Reel, reference: Reel, model: Model, directory: Path, *, in
     return Fidelity.from_frames([float(frame["metrics"]["vmaf"]) for frame in values])
 
 
-def encode_candidate(reference: Reel, directory: Path, quality: int) -> Candidate:
+def encode_candidate(
+    reference: Reel, directory: Path, quality: int, encoder: list[str] | None = None,
+) -> Candidate:
     candidate = directory / f"q{quality}" / "candidate.mp4"
     candidate.parent.mkdir()
     run([
-        *FFMPEG, *reference.input_args(), *VIDEO_ENCODER, "-q:v", str(quality), *color_args(reference.video),
-        *OPTIMIZER_SPEED, "-fps_mode", "passthrough", "-video_track_timescale", "90000", str(candidate),
+        *FFMPEG, *reference.input_args(),
+        *(encoder or [*VIDEO_ENCODER, "-q:v", str(quality), *color_args(reference.video), *OPTIMIZER_SPEED]),
+        "-fps_mode", "passthrough", "-video_track_timescale", "90000", str(candidate),
     ])
     video_bytes = run([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size",

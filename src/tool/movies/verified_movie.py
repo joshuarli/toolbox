@@ -290,9 +290,14 @@ def av_offset(info: probe.ProbeInfo, path: Path, video_index: int) -> float | No
 
 
 def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], directory: Path) -> None:
-    source, encoded = movie.video, output.video
     if not output.delivery:
         raise RuntimeError("output is not HEVC Main 10 hvc1 MP4 with supported tracks")
+    validate_tracks([(track, "mov_text") for track in embedded], output.info.subtitle_streams)
+    validate_preserved(movie, output, directory)
+
+
+def validate_preserved(movie: Movie, output: Movie, directory: Path) -> None:
+    source, encoded = movie.video, output.video
     if (source.width, source.height) != (encoded.width, encoded.height):
         raise RuntimeError("output changed video resolution")
     if source.get("sample_aspect_ratio", "1:1") != encoded.get("sample_aspect_ratio", "1:1"):
@@ -302,7 +307,10 @@ def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], dir
     if not math.isclose(movie.duration, output.duration, abs_tol=max(0.1, 2 / quality.fps(source))):
         raise RuntimeError("output changed video duration")
     if (
-        any(quality.color_tags(encoded).get(field) != value for field, value in quality.color_tags(source).items())
+        any(
+            {"color_range": "tv", **quality.color_tags(encoded)}.get(field) != value
+            for field, value in {"color_range": "tv", **quality.color_tags(source)}.items()
+        )
         or display_metadata(source) != display_metadata(encoded)
         or color_metadata(movie) != color_metadata(output)
     ):
@@ -311,7 +319,6 @@ def validate(movie: Movie, output: Movie, embedded: list[probe.ProbeStream], dir
         [(track, track.codec_name if copy_audio(track) else "aac") for track in movie.info.audio_streams],
         output.info.audio_streams,
     )
-    validate_tracks([(track, "mov_text") for track in embedded], output.info.subtitle_streams)
     original_chapters, encoded_chapters = movie.chapters, output.chapters
     if len(original_chapters) != len(encoded_chapters) or any(
         abs(start - encoded_start) > 0.002 or abs(end - encoded_end) > 0.002 or title != encoded_title

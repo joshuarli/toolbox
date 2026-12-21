@@ -32,6 +32,7 @@ def test_cli_help_registers_expected_subcommands():
 
     assert result.returncode == 0
     for command in (
+        "prepare",
         "optimize",
         "convert",
         "inspect",
