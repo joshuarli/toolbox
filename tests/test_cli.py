@@ -6,10 +6,10 @@ import unittest
 from unittest.mock import patch
 
 from tool import cli
-from tool.sd import preflight
+from tool.disk import preflight
 
 
-def test_help_avoids_heavy_movie_and_sd_imports() -> None:
+def test_help_avoids_heavy_movie_and_disk_imports() -> None:
     import subprocess
     import sys
 
@@ -23,9 +23,9 @@ def test_help_avoids_heavy_movie_and_sd_imports() -> None:
         "tool.movies.mkvtomp4",
         "tool.movies.prepare",
         "tool.movies.scan_encodes",
-        "tool.sd.core",
-        "tool.sd.macos",
-        "tool.sd.preflight",
+        "tool.disk.core",
+        "tool.disk.macos",
+        "tool.disk.preflight",
     )
     result = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "tool", "--help"],
@@ -42,59 +42,29 @@ def test_help_avoids_heavy_movie_and_sd_imports() -> None:
     assert not (loaded & set(heavy)), loaded & set(heavy)
 
 
-def _preflight_info() -> preflight.PreflightInfo:
-    return preflight.PreflightInfo(
-        macos_version="26.5.2",
-        macos_major=26,
-        fio_path="/opt/homebrew/bin/fio",
-        fio_version="fio-3.42",
-    )
-
-
 class CliTests(unittest.TestCase):
-    def test_help_names_sd_subcommand(self) -> None:
-        text = cli.build_parser().format_help()
-        self.assertIn("sd", text)
-
-    @patch("tool.sd.run", return_value=7)
-    @patch("tool.sd.preflight.run_preflight", return_value=_preflight_info())
-    def test_dispatches_sd(self, mock_preflight, run) -> None:
-        self.assertEqual(cli.main(["sd", "disk7"]), 7)
-        run.assert_called_once()
-        mock_preflight.assert_called_once_with()
+    @patch("tool.disk.run", return_value=7)
+    def test_disk_commands_dispatch_with_their_options(self, run) -> None:
+        self.assertEqual(cli.main(["disk"]), 7)
+        self.assertIsNone(run.call_args.args[0].disk_command)
+        self.assertEqual(cli.main(["disk", "qualify", "--seconds", "60", "--verify-only", "/dev/disk7"]), 7)
         args = run.call_args.args[0]
-        self.assertEqual(args.disk, "disk7")
-        self.assertEqual(args.seconds, 30)
-        self.assertFalse(args.verify_only)
-        self.assertEqual(args.preflight.fio_version, "fio-3.42")
+        self.assertEqual((args.disk_command, args.disk, args.seconds, args.verify_only), ("qualify", "/dev/disk7", 60, True))
+        self.assertEqual(cli.main(["disk", "scan"]), 7)
+        self.assertIsNone(run.call_args.args[0].disk)
 
-    def test_sd_options_parse(self) -> None:
-        args = cli.build_parser().parse_args(["sd", "--seconds", "60", "--verify-only", "/dev/disk7"])
-        self.assertEqual(args.disk, "/dev/disk7")
-        self.assertEqual(args.seconds, 60)
-        self.assertTrue(args.verify_only)
-
-    def test_sd_disk_defaults_to_interactive(self) -> None:
-        args = cli.build_parser().parse_args(["sd"])
-        self.assertIsNone(args.disk)
-
-    @patch("tool.sd.run", return_value=0)
-    @patch(
-        "tool.sd.preflight.run_preflight",
-        side_effect=preflight.PreflightError("old macOS"),
-    )
-    def test_preflight_failure_returns_2(self, _preflight_mock, _run) -> None:
+    @patch("tool.disk.preflight.run_preflight", side_effect=preflight.PreflightError("old macOS"))
+    def test_preflight_failure_returns_2(self, _preflight_mock) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            self.assertEqual(cli.main(["sd", "disk7"]), 2)
+            self.assertEqual(cli.main(["disk", "scan", "disk7"]), 2)
         self.assertIn("ERROR", stderr.getvalue())
 
-    @patch("tool.sd.run", side_effect=KeyboardInterrupt)
-    @patch("tool.sd.preflight.run_preflight", return_value=_preflight_info())
-    def test_keyboard_interrupt_returns_130(self, _preflight_mock, _run) -> None:
+    @patch("tool.disk.run", side_effect=KeyboardInterrupt)
+    def test_keyboard_interrupt_returns_130(self, _run) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            self.assertEqual(cli.main(["sd", "disk7"]), 130)
+            self.assertEqual(cli.main(["disk", "scan", "disk7"]), 130)
 
 
 if __name__ == "__main__":

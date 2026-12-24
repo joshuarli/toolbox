@@ -4,10 +4,10 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from tool import sd
+from tool import disk
+from tool.disk.errors import DiskError
 from tool.help import CommandParser
 from tool.movies import cli as movies_cli
-from tool.sd.errors import SdError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,12 +17,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    sd_parser = subparsers.add_parser(
-        "sd", example="tool sd --verify-only disk7",
-        help="destructively qualify SD/removable media with fio",
+    disk_parser = subparsers.add_parser(
+        "disk", example="tool disk",
+        help="inspect, scan, benchmark or destructively qualify disks with fio",
     )
-    sd.configure_parser(sd_parser)
-    sd_parser.set_defaults(handler=sd.run, needs_preflight=True)
+    disk.configure_parser(disk_parser)
 
     movies_parser = subparsers.add_parser(
         "movies", example="tool movies scan .",
@@ -40,19 +39,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     handler = args.handler
     try:
-        if getattr(args, "needs_preflight", False):
-            from tool.sd import preflight
-
-            args.preflight = preflight.run_preflight()
         result = handler(args)
         return int(result) if result is not None else 0
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130
     except Exception as exc:
-        from tool.sd.preflight import PreflightError
+        from tool.disk.preflight import PreflightError
 
-        if isinstance(exc, (PreflightError, SdError)):
+        if isinstance(exc, (PreflightError, DiskError)):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 2
         raise

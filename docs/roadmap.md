@@ -6,6 +6,14 @@ The music commands and their curation campaign left this repository in `1d6ed2e`
 
 The verified Apple-native movie workflow is described in [movies-encoding.md](movies-encoding.md). Qualifying its initial fidelity thresholds and the 2× wall-time target across a representative library (grain, animation, darkness, fast motion, HDR, and previously compressed inputs) remains open.
 
+## Planned: disk commands on Linux, then SMART
+
+Add Linux support to `tool disk`, using `lsblk` JSON for identity and eligibility.
+Test it on loop devices, and on device-mapper error targets for bad sectors, which
+macOS disk images cannot simulate. Then add `smartctl` telemetry before and after
+qualification and firmware self-tests. SMART follows Linux because USB bridges on
+macOS rarely pass it through. `qualify` keeps refusing internal disks.
+
 ## Planned: XSH migration
 
 Move first-party Toolbox commands from Python to XSH, one command family at a time.

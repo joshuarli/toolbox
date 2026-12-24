@@ -10,14 +10,14 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 
 `make clean` removes the generated directories `.pytest_cache`, `.ruff_cache`. It preserves the installed environment and refuses symlinked outputs.
 
-- Tiers: Edit is `uv run pytest -p no:parallel PATH::TEST`; Change is `make lint` and `make test`; Scenario is the real-fio tests (`tests/test_fio_integration.py`, fio 3.42+) and any run against real media or disks, by hand only.
+- Tiers: Edit is `uv run pytest -p no:parallel PATH::TEST`; Change is `make lint` and `make test`; Scenario is any run against real media or disks, by hand only.
 - `make coverage`: serial branch coverage into `.work/coverage/report.json`.
-- `make lint`: about 1s warm. `make test`: 283 tests, about 11s warm on macOS arm64 (272 passed, 10 skipped, 1 loudnorm failure with the usr-installed FFmpeg, 2026-12-04).
+- `make lint`: about 1s warm. `make test`: 284 tests, 40 to 85s on a busy macOS arm64 host with fio installed (263 passed, 18 skipped, 3 movie failures with the usr-installed FFmpeg, which lacks the needed encoders, 2026-12-23).
 - Host tools decide what runs. Skips name the missing FFmpeg encoder, filter, or device, or fio 3.42+. The usr-installed `~/.local/bin/ffmpeg` (ffmpeg-build `tools`) lacks loudnorm, ebur128, astats, zscale, tonemap, the null muxer and libx265 (ffmpeg-build FFB-6); put Homebrew's FFmpeg first (`PATH=/opt/homebrew/bin:$PATH`) to run them.
 - Linux: run `make lint` and `make test` in a Debian trixie container with uv 0.13.7, Python 3.15 and `ffmpeg`, with the checkout at `repos/toolbox`.
 - Boundaries and their guards:
   - CLI dispatch and exit codes 0, 2, 130: `tests/test_cli.py`; movie subcommand registration: `tests/movies/test_cli_paths.py`.
-  - `sd` disk qualification and erase: `tests/test_sd.py`, `tests/test_sd_geometry.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio: `tests/test_fio_integration.py` (skips without fio 3.42+).
+  - `disk` eligibility, orchestration and erase: `tests/test_disk.py`, `tests/test_preflight.py`, `tests/test_macos.py`; real fio on an attached disk image: `tests/test_disk_image.py` (macOS; skips without fio 3.42+).
   - `movies prepare` (SRT matching and embedding, shrink-or-copy decision, reruns): `tests/movies/test_prepare.py`.
   - Verified movie optimization, preservation, and idempotence: `tests/movies/test_verified_movie.py`; legacy `encode`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
@@ -26,7 +26,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 
 ## Invariants
 
-- `sd` runs only on physical removable or external whole disks on macOS 26+; a full run erases the target and leaves it unmounted.
+- `disk qualify` runs only on physical removable or external whole disks on macOS 26+; it erases the target and leaves it unmounted. Other `disk` commands open the disk read-only.
 - `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires measured final holdout fidelity and the format and hardware validation, bounds growth to 3× the source, and stream-copies delivery-grade HEVC. Remux-only commands refuse video AVFoundation cannot decode. Neither uses a metadata quality heuristic.
 - `movies prepare` keeps every source file and publishes a re-encode of playable video only with measured holdout fidelity and 10% savings; otherwise it stream-copies the video.
 - All movie encode modes validate structure before publishing. Destructive modes require measured fidelity and savings; in-place publication never vacates the source path. New outputs are published without overwriting existing paths or exposing partially copied bytes.
@@ -35,7 +35,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 ## Topic docs
 
 - User setup and commands: [README.md](README.md)
-- Removable-disk qualification: [docs/sd.md](docs/sd.md)
+- Disk inspection and qualification: [docs/disk.md](docs/disk.md)
 - Movie commands: [docs/movies.md](docs/movies.md)
 - Encoding, remux, and loudness: [docs/movies-encoding.md](docs/movies-encoding.md)
 - Roadmap: [docs/roadmap.md](docs/roadmap.md) holds current and future work; it records no active campaign.
