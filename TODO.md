@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-57 · P3 · port movies loudnorm to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/loudnorm.py
-- **Problem:** Two-pass loudnorm measurement/normalize loop is Python ffmpeg orchestration.
-- **Recommendation:** Port to XSH entry subcommand; native tests with recorded loudnorm JSON.
-- **Acceptance:** Native tests pass; measured values match Python on fixtures.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-58 · P3 · port movies generate-library to XSH
 
 - **Area:** python-exit
