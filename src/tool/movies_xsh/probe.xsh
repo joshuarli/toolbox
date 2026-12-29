@@ -34,6 +34,13 @@ export type ProbeStream = {
   raw: Map[Str, Any],
 }
 
+## Color transfers carrying HDR metadata.
+export const HDR_TRANSFERS: List[Str] = ["smpte2084", "arib-std-b67"]
+## Subtitle codecs carried as text rather than images.
+export const TEXT_SUB_CODECS: List[Str] = ["subrip", "ass", "ssa", "webvtt", "mov_text", "text", "ttml", "srt"]
+## Filename extensions treated as movies.
+export const VIDEO_EXTENSIONS: List[Str] = [".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v", ".ts", ".wmv", ".flv"]
+
 ## Full ffprobe result.
 export type ProbeInfo = {
   streams: List[ProbeStream],
@@ -41,7 +48,8 @@ export type ProbeInfo = {
   raw: Map[Str, Any],
 }
 
-pure map_get(m: Map[Str, Any], key: Str) -> Any {
+## Map lookup returning null for a missing key.
+export pure map_get(m: Map[Str, Any], key: Str) -> Any {
   m.get(key) ?? null
 }
 

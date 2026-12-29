@@ -44,7 +44,8 @@ pure ceil_int(value: Float) -> Int {
   }
 }
 
-pure sort_floats(values: List[Float]) -> List[Float] {
+## Sorts floats ascending.
+export pure sort_floats(values: List[Float]) -> List[Float] {
   var out: List[Float] = []
   for value in values {
     var inserted = false
@@ -293,9 +294,11 @@ pure version_gt(a: Version, b: Version) -> Bool {
   }
 }
 
-type DirEntryQ = {name: Str, kind: Str, path: Path}
+## One directory entry by name, kind, and path.
+export type DirEntryQ = {name: Str, kind: Str, path: Path}
 
-proc list_children(directory: Path) -> List[DirEntryQ] {
+## Lists a directory's entries by name and kind.
+export proc list_children(directory: Path) -> List[DirEntryQ] {
   var out: List[DirEntryQ] = []
   match fs.children(directory) {
     Err(_) => {}
@@ -420,7 +423,8 @@ proc ffmpeg_base(ffmpeg: Str) -> List[Str] {
   [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y"]
 }
 
-proc ffprobe_sibling(ffmpeg: Str) -> Str {
+## ffprobe path beside an ffmpeg binary.
+export proc ffprobe_sibling_path(ffmpeg: Str) -> Str {
   var result = "ffprobe"
   var i = ffmpeg.byte_len() - 1
   while i >= 0 {
@@ -519,7 +523,8 @@ export proc reel(ffmpeg: Str, source: Path, video: probe.ProbeStream, windows: L
   Ok(Reel(path: joined, video: video, timestamps: timestamps))
 }
 
-proc remove_tree(directory: Path) -> Unit {
+## Removes a directory tree.
+export proc remove_tree(directory: Path) -> Unit {
   for entry in list_children(directory) {
     if entry.kind == "dir" {
       remove_tree(entry.path)
@@ -714,7 +719,7 @@ export proc encode_candidate(ffmpeg: Str, reference: Reel, directory: Path, qual
       return Err(message)
     }
   }
-  let sizes_text = match qrun([ffprobe_sibling(ffmpeg), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", candidate.display()]) {
+  let sizes_text = match qrun([ffprobe_sibling_path(ffmpeg), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", candidate.display()]) {
     Ok(value) => value,
     Err(message) => {
       return Err(message)
@@ -820,7 +825,8 @@ export proc score_reels(ffmpeg: Str, distorted: Reel, reference: Reel, model: Mo
 ## Result of comparing two movies on sampled frames.
 export type CompareResult = {model: ModelT, frames: Int, fidelity: Fidelity}
 
-pure abs_float(value: Float) -> Float {
+## Absolute value of a float.
+export pure abs_float(value: Float) -> Float {
   if value < 0.0 {
     -value
   } else {
@@ -828,7 +834,8 @@ pure abs_float(value: Float) -> Float {
   }
 }
 
-pure close_rel(a: Float, b: Float, rel: Float) -> Bool {
+## Whether two floats are close within a relative tolerance.
+export pure close_rel(a: Float, b: Float, rel: Float) -> Bool {
   if a == b {
     return true
   }

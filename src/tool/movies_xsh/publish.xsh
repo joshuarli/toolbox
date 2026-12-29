@@ -17,6 +17,11 @@ export proc fsync_file(path: Path) -> Result[Unit, Error] {
   fs.fsync(path)
 }
 
+## Flushes a directory's entries to stable storage.
+export proc fsync_directory(path: Path) -> Result[Unit, Error] {
+  fs.fsync(path)
+}
+
 ## Whether any entry exists at a path, including a dangling link.
 export proc lexists(path: Path) -> Bool {
   match fs.stat(path, follow_symlinks: false) {
@@ -124,9 +129,20 @@ export proc publish_one(staged: Path, output: Path) -> Result[SourceIdentity, St
 ## One staged file and its destination.
 export type PublishPair = {staged: Path, output: Path}
 
+## A published output path with the identity it was published under.
+export type PublishedOutput = {output: Path, identity: SourceIdentity}
+
 ## Publishes every staged file, rolling back earlier outputs when one
 ## publication fails.
 export proc publish_outputs(pairs: List[PublishPair]) -> Result[Unit, Str] {
+  match publish_outputs_tracked(pairs) {
+    Ok(_) => Ok(()),
+    Err(message) => Err(message),
+  }
+}
+
+## Publishes every staged file and returns the published outputs.
+export proc publish_outputs_tracked(pairs: List[PublishPair]) -> Result[List[PublishedOutput], Str] {
   var published: List[PublishPair] = []
   var identities: List[SourceIdentity] = []
   for pair in pairs {
@@ -154,7 +170,13 @@ export proc publish_outputs(pairs: List[PublishPair]) -> Result[Unit, Str] {
       }
     }
   }
-  Ok(())
+  var out: List[PublishedOutput] = []
+  var i = 0
+  while i < published.len() {
+    out += [PublishedOutput(output: published[i].output, identity: identities[i])]
+    i += 1
+  }
+  Ok(out)
 }
 
 ## Replaces a source with a staged file only when the source still

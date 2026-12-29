@@ -136,7 +136,7 @@ def hardware_decoder(directory: Path) -> Path:
     if not helper.is_file():
         quality.run([
             "swiftc", "-swift-version", "6", "-parse-as-library", "-O",
-            str(Path(__file__).with_name("hardware_decode.swift")), "-o", str(helper),
+            str(Path(__file__).parent.parent / "movies_xsh" / "hardware_decode.swift"), "-o", str(helper),
         ])
     return helper
 
