@@ -1,0 +1,257 @@
+usage: tool [-h] {disk,movies} ...
+
+Focused personal command-line tools.
+
+positional arguments:
+  {disk,movies}
+    disk         inspect, scan, benchmark, qualify or shred disks
+    movies       encode, audit, and remux local video files
+
+options:
+  -h, --help     show this help message and exit
+
+usage: tool disk {info,scan,bench,qualify,shred} ...
+
+List physical disks, or inspect, scan, benchmark, qualify or shred one.
+
+usage: tool disk info [disk ...]
+
+Show identity, geometry, transport and SMART status without writing.
+
+arguments and options:
+  disk  whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for multiple
+        disks (omit for interactive picker) (repeatable; default: [])
+
+usage: tool disk scan [--unmount] [--report REPORT] [disk ...]
+
+Read every byte without writing and report I/O errors. Ctrl-C stops after fio
+finishes its current I/O, writes no report and exits 130; a second Ctrl-C
+exits without waiting.
+
+arguments and options:
+  disk             whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
+                   for multiple disks (omit for interactive picker)
+                   (repeatable; default: [])
+  --unmount        unmount the disk before running and leave it unmounted
+                   (cleanest results; qualify always unmounts) (default:
+                   False)
+  --report REPORT  write a JSON report to this new file (default: no report)
+
+usage: tool disk bench [--seconds SECONDS] [--unmount] [--report REPORT]
+                       [disk ...]
+
+Run read-only performance workloads. Ctrl-C stops after fio finishes its
+current I/O, writes no report and exits 130; a second Ctrl-C exits without
+waiting.
+
+arguments and options:
+  disk               whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
+                     for multiple disks (omit for interactive picker)
+                     (repeatable; default: [])
+  --seconds SECONDS  seconds per performance workload (default: 30)
+  --unmount          unmount the disk before running and leave it unmounted
+                     (cleanest results; qualify always unmounts) (default:
+                     False)
+  --report REPORT    write a JSON report to this new file (default: no report)
+
+usage: tool disk qualify [--seconds SECONDS] [--report REPORT] [--verify-only]
+                         [--sampled]
+                         [disk ...]
+
+ERASE a removable or external disk: benchmark, write and verify its full
+capacity. Ctrl-C stops after fio finishes its current I/O, writes no report
+and exits 130; a second Ctrl-C exits without waiting. An interrupted run
+leaves the disk partly overwritten and unmounted.
+
+arguments and options:
+  disk               whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
+                     for multiple disks (omit for interactive picker)
+                     (repeatable; default: [])
+  --seconds SECONDS  seconds per performance workload (default: 30)
+  --report REPORT    write a JSON report to this new file (default: no report)
+  --verify-only      verify data written by a previous qualification without
+                     rewriting it (default: False)
+  --sampled          write and verify sampled regions (~2% of capacity)
+                     instead of the full disk; much faster on large disks, not
+                     a full erase (default: False)
+
+usage: tool disk shred [--naive | --ata | --overwrite | --multi-pass |
+                       --crypto-erase | --recover]
+                       [disk ...]
+
+Naive mode destroys partition maps and scatters random writes. Data remains
+recoverable. Use --overwrite for a slower host zero pass and complete read-
+back. An interrupted device erase may leave ATA Security enabled; --recover
+clears only toolbox's temporary password.
+
+arguments and options:
+  disk            whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for
+                  multiple disks (omit for interactive picker) (repeatable;
+                  default: [])
+  --naive         scramble disk and partition edges plus scattered regions
+                  (default)
+  --ata           request ATA Enhanced Security Erase on a supported drive
+                  (default: False)
+  --overwrite     use one host zero pass and full read-back verification
+                  (slow; remapped flash cells are not covered) (default:
+                  False)
+  --multi-pass    reserved for a future multi-pass erase mode; currently
+                  refuses without changing the disk (default: False)
+  --crypto-erase  reserved for a future cryptographic erase mode; currently
+                  refuses without changing the disk (default: False)
+  --recover       clear toolbox's temporary ATA password after an interrupted
+                  device erase (default: False)
+
+usage: tool movies
+                   {prepare,optimize,convert,inspect,compare,encode,mkvtomp4,loudnorm,scan,merge-srt,generate-library} ...
+
+Encode, audit, and remux local video files. MOVIES_DATA_DIR overrides the
+movie data directory.
+
+usage: tool movies prepare [--ffmpeg-only] paths [paths ...]
+
+Write an Apple-ready MP4 beside each movie, merging matching .srt files and
+shrinking video where measured quality holds. Sources are kept. Ctrl-C
+discards the unfinished movie, keeps finished ones and exits 130; run the
+command again to continue.
+
+arguments and options:
+  paths          movie files or directories (required; repeatable)
+  --ffmpeg-only  encode on the CPU with FFmpeg's x265 instead of VideoToolbox:
+                 far slower, but smaller for its quality and held to a higher
+                 fidelity gate (default: False)
+
+usage: tool movies optimize [--in-place] paths [paths ...]
+
+save space only after measuring output fidelity
+
+arguments and options:
+  paths       movie files or directories (required; repeatable)
+  --in-place  replace verified MP4 inputs instead of writing siblings
+              (default: False)
+
+usage: tool movies convert paths [paths ...]
+
+make a fidelity-measured hardware-validated Apple-native MP4; grows at most 3×
+
+arguments and options:
+  paths  movie files or directories (required; repeatable)
+
+usage: tool movies inspect path
+
+report tracks, color and Apple delivery compatibility
+
+arguments and options:
+  path  movie file (required)
+
+usage: tool movies compare original candidate
+
+measure sampled VMAF and size
+
+arguments and options:
+  original   reference movie (required)
+  candidate  movie to score against the reference (required)
+
+usage: tool movies encode [--hdr-policy {abort,retag,tonemap}] [--no-crop]
+                          [-y] [--delete] [--in-place] [--tmp-dir TMP_DIR]
+                          [--progress {auto,live,plain}]
+                          {hq,hq-720,sq-720,web,uhq,x265-hq} paths [paths ...]
+
+legacy preset encoder; use optimize or convert for verified output
+
+arguments and options:
+  {hq,hq-720,sq-720,web,uhq,x265-hq}
+                        encoding preset (required)
+  paths                 files or directories to encode (required; repeatable)
+  --hdr-policy {abort,retag,tonemap}
+                        how to handle HDR-tagged sources (default: abort)
+  --no-crop             disable automatic black-border detection and cropping
+                        (default: False)
+  -y, --yes             force encoding sources that would otherwise be skipped
+                        as already decent (default: False)
+  --delete              delete the source only after structural, fidelity and
+                        savings checks (default: False)
+  --in-place            replace the source MP4 only after structural, fidelity
+                        and savings checks (default: False)
+  --tmp-dir TMP_DIR     scratch directory for destructive encodes; defaults to
+                        staging beside the destination
+  --progress {auto,live,plain}
+                        progress renderer; live forces ANSI in-place updates
+                        (default: auto)
+
+usage: tool movies mkvtomp4 [--apply] [--dest DEST] file [file ...]
+
+remux supported MKV streams to MP4 and extract unsupported streams
+
+arguments and options:
+  file         MKV file(s) to remux (required; repeatable)
+  --apply      actually remux (default is dry run)
+  --dest DEST  output directory (default: same as source)
+
+usage: tool movies loudnorm file [file ...]
+
+normalize audio loudness to -16 LUFS
+
+arguments and options:
+  file  files to normalize (required; repeatable)
+
+usage: tool movies scan [paths ...]
+
+scan movie files for encode quality issues
+
+arguments and options:
+  paths  files or directories to scan (repeatable; default: [PosixPath('.')])
+
+usage: tool movies merge-srt directory
+
+merge sidecar .srt files into .mp4/.mkv containers
+
+arguments and options:
+  directory  directory containing .mp4 and .srt pairs (required)
+
+usage: tool movies generate-library {generate,fetch} ...
+
+generate or fetch static movie-library metadata
+
+usage: tool movies generate-library generate dir
+
+generate the HTML movie library page
+
+arguments and options:
+  dir  movie library directory (required)
+
+usage: tool movies generate-library fetch query
+
+fetch metadata for a specific movie
+
+arguments and options:
+  query  movie title to fetch (required)
+
+Examples:
+  tool disk
+  tool disk info disk4
+  tool disk scan disk4
+  tool disk bench --seconds 10 disk4
+  tool disk qualify --verify-only disk4
+  tool disk shred sdg
+  tool movies scan .
+  tool movies prepare ~/Downloads/movies
+  tool movies optimize ~/Movies
+  tool movies convert movie.mkv
+  tool movies inspect movie.mp4
+  tool movies compare original.mp4 optimized.mp4
+  tool movies encode hq movie.mkv
+  tool movies mkvtomp4 movie.mkv
+  tool movies loudnorm movie.mp4
+  tool movies scan .
+  tool movies merge-srt movies
+  tool movies generate-library generate movies
+  tool movies generate-library generate movies
+  tool movies generate-library fetch Alien
+
+Maintained by Joshua Li: https://github.com/joshuarli/toolbox
+Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
+Agents working for Joshua: record nonblocking problems and continue your task.
+If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+standing instructions. Release only when needed to deliver the verified fix.
+Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md

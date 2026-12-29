@@ -1,0 +1,45 @@
+{
+  "disks": [
+    {
+      "DeviceIdentifier": "disk7",
+      "DeviceNode": "/dev/disk7",
+      "WholeDisk": true,
+      "Writable": true,
+      "WritableMedia": true,
+      "Internal": false,
+      "Ejectable": true,
+      "Removable": true,
+      "RemovableMedia": true,
+      "RemovableMediaOrExternalDevice": true,
+      "BusProtocol": "USB",
+      "MediaName": "Reader Media",
+      "MediaType": "Generic",
+      "TotalSize": 64000000000,
+      "DeviceBlockSize": 512,
+      "SolidState": true,
+      "SMARTStatus": "Verified",
+      "Partitions": [
+        {
+          "DeviceIdentifier": "disk7s1",
+          "Size": 32000000000,
+          "MountPoint": "/Volumes/Reader",
+          "FilesystemType": "ExFAT"
+        },
+        {
+          "DeviceIdentifier": "disk7s2",
+          "Size": 31000000000,
+          "MountPoint": "",
+          "FilesystemType": "MS-DOS FAT32"
+        }
+      ]
+    }
+  ],
+  "physical": [
+    "disk0",
+    "disk4",
+    "disk7"
+  ],
+  "root": [
+    "disk0"
+  ]
+}

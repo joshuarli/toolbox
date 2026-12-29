@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+script=$1
+shift
+if [ -n "${TOOL_XSH:-}" ]; then
+    exec "$TOOL_XSH" "$script" -- "$@"
+fi
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/../bootstrap" && pwd -P)
+. "$here/buildlib-tasks"
+select_target
+select_cache
+parse_lock "$here/xsh-runtime.lock"
+[ -n "$runtime_url" ] || fail "no XSH runtime pinned for $target"
+acquire_runtime "$cache"
+exec "$runtime_product" "$script" -- "$@"

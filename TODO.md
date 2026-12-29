@@ -13,16 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-42 · P1 · Freeze disk contract and qualify the first read-only XSH slice
-
-- **Area:** disk · baseline
-- **Where:** src/tool/disk/, tests/test_disk*.py, tests/test_preflight.py, tests/test_macos.py, tests/test_cli.py
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Capture exact Python CLI/JSON/exit/refusal fixtures and fio 3.42 workloads, pin the released XSH/XSHT pair and oracle commit ab77643023f5d7e3c1b71a7576a564f368bf577a. Run baseline disk tests and time focused checks; reproduce one list/info fixture through real XSH entry. Add a native Buildlib task and narrow test target for subsequent slices; no new tracker.
-- **Acceptance:** Existing focused Python tests and new `disk-contract` Buildlib task pass; compare stdout/stderr/exit and JSON with nondeterminism normalized; zero writes, no privileged real-device tests; record exact revisions and measured timings.
-- **Fix with:** none
-- **Effort:** S
-
 ### TOOL-43 · P1 · Qualify reusable XSH positioned and direct I/O primitives
 
 - **Area:** disk · stdlib

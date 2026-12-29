@@ -1,0 +1,17 @@
+usage: tool disk scan [-h] [--unmount] [--report REPORT] [disk ...]
+
+Read every byte without writing and report I/O errors. Ctrl-C stops after fio
+finishes its current I/O, writes no report and exits 130; a second Ctrl-C
+exits without waiting.
+
+positional arguments:
+  disk             whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
+                   for multiple disks (omit for interactive picker)
+
+options:
+  -h, --help       show this help message and exit
+  --unmount        unmount the disk before running and leave it unmounted
+                   (cleanest results; qualify always unmounts)
+  --report REPORT  write a JSON report to this new file (default: no report)
+
+Examples: tool disk scan disk4 Full reference: tool --help.

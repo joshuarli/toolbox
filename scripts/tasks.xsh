@@ -1,0 +1,41 @@
+use task_runner
+
+let root = process.script_path()?.resolve()?.parent().parent()
+
+let catalog = task_runner.Catalog(
+  steps: [
+    task_runner.Step(name: "disk-contract", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-contract"])),
+    task_runner.Step(name: "disk-python", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["uv", "run", "pytest", "-p", "no:parallel", "tests/test_disk.py", "tests/test_disk_linux.py", "tests/test_disk_shred.py", "tests/test_disk_ata.py", "tests/test_macos.py", "tests/test_preflight.py", "tests/test_cli.py"])),
+  ],
+  tasks: [
+    task_runner.Task(name: "disk-contract", summary: "freeze and reproduce the Python disk contract in XSH", targets: ["disk-contract", "disk-python"]),
+  ],
+)
+
+let temp = root / ".work/tmp"
+temp.mkdir(parents: true)?
+let interrupted = fs.temp_sibling(temp / "buildlib-tasks")?
+defer task_runner.reraise(interrupted)
+
+on SIGHUP [fs, process, error] {
+  interrupted.write("HUP")
+  exit 129
+}
+on SIGINT [fs, process, error] {
+  interrupted.write("INT")
+  exit 130
+}
+on SIGQUIT [fs, process, error] {
+  interrupted.write("QUIT")
+  exit 131
+}
+on SIGTERM [fs, process, error] {
+  interrupted.write("TERM")
+  exit 143
+}
+
+proc apply(name: Str) {
+  task_runner.execute(catalog, root, name)
+}
+
+exit task_runner.run_cli(catalog, root, args, apply)?

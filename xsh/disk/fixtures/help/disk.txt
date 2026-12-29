@@ -1,0 +1,18 @@
+usage: tool disk [-h] {info,scan,bench,qualify,shred} ...
+
+List physical disks, or inspect, scan, benchmark, qualify or shred one.
+
+positional arguments:
+  {info,scan,bench,qualify,shred}
+    info                show identity, geometry, transport and SMART status
+    scan                read every byte without writing and report I/O errors
+    bench               run read-only performance workloads
+    qualify             ERASE a removable or external disk: benchmark, write
+                        and verify its full capacity
+    shred               scramble disk metadata by default (data remains
+                        recoverable)
+
+options:
+  -h, --help            show this help message and exit
+
+Examples: tool disk Full reference: tool --help.

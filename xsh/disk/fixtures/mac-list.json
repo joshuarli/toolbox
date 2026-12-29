@@ -1,0 +1,84 @@
+{
+  "disks": [
+    {
+      "DeviceIdentifier": "disk0",
+      "DeviceNode": "/dev/disk0",
+      "WholeDisk": true,
+      "Writable": true,
+      "WritableMedia": true,
+      "Internal": true,
+      "Ejectable": false,
+      "Removable": false,
+      "RemovableMedia": false,
+      "RemovableMediaOrExternalDevice": false,
+      "BusProtocol": "Apple Fabric",
+      "MediaName": "APPLE SSD AP2048Z",
+      "MediaType": "Solid State",
+      "TotalSize": 2001123456768,
+      "DeviceBlockSize": 4096,
+      "SolidState": true,
+      "SMARTStatus": "Verified"
+    },
+    {
+      "BusProtocol": "Secure Digital",
+      "DeviceBlockSize": 512,
+      "DeviceIdentifier": "disk4",
+      "DeviceNode": "/dev/disk4",
+      "Ejectable": true,
+      "Internal": true,
+      "MediaName": "Built In SDXC Reader",
+      "MediaType": "Generic",
+      "MountPoint": "",
+      "Removable": true,
+      "RemovableMedia": true,
+      "RemovableMediaOrExternalDevice": true,
+      "SMARTStatus": "Not Supported",
+      "Size": 1990197248,
+      "TotalSize": 1990197248,
+      "WholeDisk": true,
+      "Writable": true,
+      "WritableMedia": true
+    },
+    {
+      "DeviceIdentifier": "disk7",
+      "DeviceNode": "/dev/disk7",
+      "WholeDisk": true,
+      "Writable": true,
+      "WritableMedia": true,
+      "Internal": false,
+      "Ejectable": true,
+      "Removable": true,
+      "RemovableMedia": true,
+      "RemovableMediaOrExternalDevice": true,
+      "BusProtocol": "USB",
+      "MediaName": "Reader Media",
+      "MediaType": "Generic",
+      "TotalSize": 64000000000,
+      "DeviceBlockSize": 512,
+      "SolidState": true,
+      "SMARTStatus": "Verified",
+      "Partitions": [
+        {
+          "DeviceIdentifier": "disk7s1",
+          "Size": 32000000000,
+          "MountPoint": "/Volumes/Reader",
+          "FilesystemType": "ExFAT"
+        },
+        {
+          "DeviceIdentifier": "disk7s2",
+          "Size": 31000000000,
+          "MountPoint": "",
+          "FilesystemType": "MS-DOS FAT32"
+        }
+      ]
+    }
+  ],
+  "physical": [
+    "disk0",
+    "disk4",
+    "disk7"
+  ],
+  "root": [
+    "disk0"
+  ]
+}

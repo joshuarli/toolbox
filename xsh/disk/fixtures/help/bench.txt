@@ -1,0 +1,19 @@
+usage: tool disk bench [-h] [--seconds SECONDS] [--unmount] [--report REPORT]
+                       [disk ...]
+
+Run read-only performance workloads. Ctrl-C stops after fio finishes its
+current I/O, writes no report and exits 130; a second Ctrl-C exits without
+waiting.
+
+positional arguments:
+  disk               whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
+                     for multiple disks (omit for interactive picker)
+
+options:
+  -h, --help         show this help message and exit
+  --seconds SECONDS  seconds per performance workload (default: 30)
+  --unmount          unmount the disk before running and leave it unmounted
+                     (cleanest results; qualify always unmounts)
+  --report REPORT    write a JSON report to this new file (default: no report)
+
+Examples: tool disk bench --seconds 10 disk4 Full reference: tool --help.

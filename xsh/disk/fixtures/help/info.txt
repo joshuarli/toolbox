@@ -1,0 +1,12 @@
+usage: tool disk info [-h] [disk ...]
+
+Show identity, geometry, transport and SMART status without writing.
+
+positional arguments:
+  disk        whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for
+              multiple disks (omit for interactive picker)
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool disk info disk4 Full reference: tool --help.

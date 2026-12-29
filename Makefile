@@ -12,6 +12,17 @@ coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
 
+.PHONY: disk-contract
+disk-contract:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-contract; \
+	bootstrap/xsh-products .work/tmp/disk-contract/provenance.json > .work/tmp/disk-contract/products.env; \
+	. .work/tmp/disk-contract/products.env; \
+	"$$XSHT" check xsh/disk/model.xsh xsh/disk/disk.xsh xsh/disk/tests/model_test.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .); \
+	XSH="$$XSH" uv run python xsh/disk/fixtures/check.py
+
 .PHONY: clean
 clean:
 	@for artifact in ./.pytest_cache ./.ruff_cache; do \

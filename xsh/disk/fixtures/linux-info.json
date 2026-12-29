@@ -1,0 +1,41 @@
+{
+  "disks": [
+    {
+      "DeviceIdentifier": "sdb",
+      "DeviceNode": "/dev/sdb",
+      "WholeDisk": true,
+      "Writable": true,
+      "WritableMedia": true,
+      "Internal": false,
+      "Ejectable": true,
+      "Removable": true,
+      "RemovableMedia": false,
+      "RemovableMediaOrExternalDevice": true,
+      "Mounted": false,
+      "BusProtocol": "USB",
+      "MediaName": "",
+      "MediaType": "",
+      "TotalSize": 128000000000,
+      "DeviceBlockSize": 512,
+      "SolidState": false,
+      "SMARTStatus": "Verified",
+      "TransportSpeedMbps": 480.0,
+      "TransportPath": "1-2.3",
+      "SerialNumber": "ABC123",
+      "TransportVersion": "2.00",
+      "IOScheduler": "mq-deadline",
+      "Partitions": [
+        {
+          "DeviceIdentifier": "sdb1",
+          "Size": 127000000000,
+          "MountPoint": "",
+          "FilesystemType": "exfat"
+        }
+      ]
+    }
+  ],
+  "physical": [
+    "sdb"
+  ],
+  "root": []
+}

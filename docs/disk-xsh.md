@@ -1,0 +1,72 @@
+# Disk XSH migration contract
+
+Frozen baseline for the disk-first XSH campaign (TOOL-42–48 in `TODO.md`).
+The Python implementation in `src/tool/disk/` stays the reference until
+TOOL-48 cutover; nothing here changes its behavior.
+
+## Pins
+
+| Component | Pin |
+|---|---|
+| XSH runtime + `xsht` checker | release `12ec751eb459b63b7dc98f3336f4f07507a530ba` (same source revision for both; `bootstrap/xsh-runtime.lock`, `bootstrap/xsht-runtime.lock`) |
+| Buildlib XSH library | release `e8fc4e6f1d9f1e1f34ced0924faf5b3fbd363660` (`bootstrap/buildlib-tasks.lock`, paired with the runtime pin by `usr` `xsh-library.lock`) |
+| fio differential oracle | tag `fio-3.42`, peeled commit `ab77643023f5d7e3c1b71a7576a564f368bf577a` |
+
+Run the gate with `make disk-contract` or
+`bootstrap/buildlib-tasks scripts/tasks.xsh run disk-contract`.
+The make target acquires the pinned pair through `bootstrap/xsh-products`,
+type-checks the XSH sources, runs the native tests, then runs the
+differential fixture check. No device access and no writes outside
+`.work/tmp` are involved.
+
+## Frozen fixtures
+
+`xsh/disk/fixtures/manifest.json` (regenerate with
+`xsh/disk/fixtures/generate.py`, verify with `xsh/disk/fixtures/check.py`):
+
+- `info`/`list` stdout, stderr and exit for macOS and Linux descriptions,
+  including the live `disk4` SD card description captured 2026-12-29.
+  The XSH entry (`xsh/disk/disk.xsh --fixture`) reproduces these exactly;
+  refusals cover partitions on all naming schemes, raw `/dev/r` paths,
+  invalid and duplicate identifiers, and non-physical disks (all exit 2
+  with the Python `ERROR:` messages).
+- fio argv for every admitted workload (sequential/random/mixed benches,
+  full scan with tail, full and sampled integrity with a fixed seed,
+  verify-only) plus sampled extent geometry. Frozen only in TOOL-42;
+  the native workload engine (TOOL-45) is checked against the same cases.
+- JSON report shape (keys, command string, versions; `finished_at` is the
+  only normalized field). Help text for `tool` and every `disk` subcommand
+  is frozen verbatim as a drift guard until cutover.
+
+Baseline timings on this host (macOS arm64, 2026-12-29): the seven focused
+disk test files pass 160 tests in about 3.2 s serially; `make disk-contract`
+takes about 1 s warm once the pinned pair is cached.
+
+## XSH capability inventory (input to TOOL-43)
+
+Probed against the pinned `xsht api`; nothing here was assumed.
+
+- `fs.open_file` returns an `FsFile` with positioned `read_at`/`write_at`
+  (EINTR retried, short reads at EOF, errno preserved), `sync`, `size` and
+  `identity` — but regular files only; block devices fail. Raw devices
+  must go through `unix.open_fd`, which supports a `direct` flag whose
+  reads/writes the runtime moves through an aligned buffer.
+- No positioned read/write exists on a raw descriptor: random access is
+  `unix.seek_fd` plus `unix.read_fd`/`unix.write_fd` (short counts
+  returned to the caller). That is sound for the synchronous depth-one
+  engine but is a candidate for one small upstream addition.
+- `hash.crc32c`, `time.monotonic`, `random.bytes`/`secure_bytes` and
+  `fs.fsync` (path-based, `.Full`/`.Barrier`) exist. Linux also has
+  `linux.blockdev_flush`, `linux.block_devices` and the `linux.ata_*`
+  family, with `test.linux_fake` storage fixtures for native tests.
+  There is no macOS module and no block-device ioctl in the guarded
+  `linux.ioctl`; macOS cache flush (`DKIOCSYNCHRONIZECACHE`) needs either
+  a subprocess today or a future guarded addition.
+
+## Hardware gate
+
+TOOL-41 is independent of this contract work. A spare 2 GB SD card
+(`disk4`, physical, ejectable, SMART not supported) was available for
+read-only `list`/`info` proof on 2026-12-29. `scan`/`bench`/`qualify`
+need a cached sudo credential (`sudo -v`); their physical runs remain
+the TOOL-41 gate and are not claimed by image or fixture evidence.

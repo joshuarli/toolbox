@@ -1,0 +1,25 @@
+#!/bin/sh
+# Acquires the XSH runtime and the xsht that bootstrap/xsh-runtime.lock and bootstrap/xsht-runtime.lock pin
+# for this host, both verified like the runtime, and writes the provenance record the native test gates use.
+# Usage: xsh-products PROVENANCE.json; prints XSH=PATH and XSHT=PATH.
+set -eu
+buildlib_program=xsh-products
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=buildlib-tasks
+. "$here/buildlib-tasks"
+
+[ "$#" -eq 1 ] || usage_error 'usage: xsh-products PROVENANCE.json'
+provenance=$1
+select_target
+select_cache
+parse_lock "$here/xsh-runtime.lock"
+[ -n "$runtime_url" ] || fail "no XSH runtime pinned for $target"
+acquire_runtime "$cache"
+xsh=$runtime_product xsh_digest=$runtime_digest xsh_source=$runtime_source
+parse_lock "$here/xsht-runtime.lock"
+[ -n "$runtime_url" ] || fail "no xsht pinned for $target"
+[ "$runtime_source" = "$xsh_source" ] || fail 'xsh and xsht pins name different source revisions'
+acquire_runtime "$cache/xsht"
+printf '{"source": "%s", "build": "release", "target": "%s", "linkage": "static", "patch": "none", "sha256": {"xsh": "%s", "xsht": "%s"}}\n' \
+    "$xsh_source" "$target" "$xsh_digest" "$runtime_digest" > "$provenance"
+printf 'XSH=%s\nXSHT=%s\n' "$xsh" "$runtime_product"

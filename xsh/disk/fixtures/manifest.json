@@ -1,0 +1,587 @@
+{
+  "pins": {
+    "xsh_revision": "12ec751eb459b63b7dc98f3336f4f07507a530ba",
+    "fio_oracle_commit": "ab77643023f5d7e3c1b71a7576a564f368bf577a",
+    "fio_oracle_tag": "fio-3.42"
+  },
+  "cases": [
+    {
+      "name": "mac-info-disk7",
+      "kind": "info",
+      "fixture": "mac-info.json",
+      "args": [
+        "disk7"
+      ],
+      "expected_stdout": "device:     /dev/disk7\nraw device: /dev/rdisk7\nmedia:      Reader Media\nmedium:     solid state\nprotocol:   USB\ncapacity:   64.00 GB (59.60 GiB)\nblock size: 512 bytes\ninternal:   no\nejectable:  yes\nSMART:      Verified\npartitions:\n  disk7s1      32.00 GB (29.80 GiB)  ExFAT mounted at /Volumes/Reader\n  disk7s2      31.00 GB (28.87 GiB)  MS-DOS FAT32\nqualify:    eligible (erases the disk)\n\n",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "name": "real-sd-info-disk4",
+      "kind": "info",
+      "fixture": "real-sd.json",
+      "args": [
+        "disk4"
+      ],
+      "expected_stdout": "device:     /dev/disk4\nraw device: /dev/rdisk4\nmedia:      Built In SDXC Reader\nmedium:     unknown\nprotocol:   Secure Digital\ncapacity:   1.99 GB (1.85 GiB)\nblock size: 512 bytes\ninternal:   yes\nejectable:  yes\nSMART:      unavailable (this says nothing about health)\nqualify:    eligible (erases the disk)\n\n",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "name": "mac-list",
+      "kind": "list",
+      "fixture": "mac-list.json",
+      "args": [],
+      "expected_stdout": "/dev/disk0 \u2014 APPLE SSD AP2048Z \u2014 2001.12 GB (1863.69 GiB) \u2014 Apple Fabric\n  qualify: reported invalid geometry for disk0\n/dev/disk4 \u2014 Built In SDXC Reader \u2014 1.99 GB (1.85 GiB) \u2014 Secure Digital\n  qualify: eligible (erases the disk)\n/dev/disk7 \u2014 Reader Media \u2014 64.00 GB (59.60 GiB) \u2014 USB\n  qualify: eligible (erases the disk)\n",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "name": "linux-info-sdb",
+      "kind": "info",
+      "fixture": "linux-info.json",
+      "args": [
+        "sdb"
+      ],
+      "expected_stdout": "device:     /dev/sdb\nraw device: /dev/rsdb\nmedia:      (unknown)\nmedium:     rotational\nprotocol:   USB\nlink speed: 480 Mb/s\nbus path:   1-2.3\nusb version: 2.00\nserial:     ABC123\nio sched:   mq-deadline\ncapacity:   128.00 GB (119.21 GiB)\nblock size: 512 bytes\ninternal:   no\nejectable:  yes\nSMART:      Verified\npartitions:\n  sdb1         127.00 GB (118.28 GiB)  exfat\nqualify:    eligible (erases the disk)\n\n",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "name": "info-refuses-nonphysical",
+      "kind": "info",
+      "fixture": "nonphysical.json",
+      "args": [
+        "disk9"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: disk9 is not a physical whole disk\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-partition-mac",
+      "kind": "info",
+      "fixture": "empty.json",
+      "args": [
+        "disk7s1"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: target must be a whole disk, not a partition (use the whole-disk identifier, e.g. diskN or sdb)\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-partition-linux",
+      "kind": "info",
+      "fixture": "empty.json",
+      "args": [
+        "sdb1"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: target must be a whole disk, not a partition (use the whole-disk identifier, e.g. diskN or sdb)\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-partition-nvme",
+      "kind": "info",
+      "fixture": "empty.json",
+      "args": [
+        "nvme0n1p1"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: target must be a whole disk, not a partition (use the whole-disk identifier, e.g. diskN or sdb)\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-raw-mac",
+      "kind": "info",
+      "fixture": "empty.json",
+      "args": [
+        "/dev/rdisk7"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: target must be a whole disk identifier: diskN, sdb, nvme0n1, mmcblk0 or /dev/<identifier>\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-invalid",
+      "kind": "info",
+      "fixture": "empty.json",
+      "args": [
+        "bogus"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: target must be a whole disk identifier: diskN, sdb, nvme0n1, mmcblk0 or /dev/<identifier>\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "normalize-duplicate",
+      "kind": "info",
+      "fixture": "real-sd.json",
+      "args": [
+        "disk4",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: duplicate disk: disk4\n",
+      "expected_exit": 2
+    }
+  ],
+  "fio_cases": [
+    {
+      "name": "seq-read-1m",
+      "argv": [
+        "fio",
+        "--name=seq-read-1m",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=read",
+        "--bs=1048576",
+        "--time_based=1",
+        "--runtime=5",
+        "--readonly",
+        "--continue_on_error=read"
+      ]
+    },
+    {
+      "name": "rand-read-4k",
+      "argv": [
+        "fio",
+        "--name=rand-read-4k",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=randread",
+        "--bs=4096",
+        "--time_based=1",
+        "--runtime=5",
+        "--readonly",
+        "--continue_on_error=read",
+        "--norandommap=1"
+      ]
+    },
+    {
+      "name": "seq-write-1m",
+      "argv": [
+        "fio",
+        "--name=seq-write-1m",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=1048576",
+        "--time_based=1",
+        "--runtime=5"
+      ]
+    },
+    {
+      "name": "rand-write-4k",
+      "argv": [
+        "fio",
+        "--name=rand-write-4k",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=randwrite",
+        "--bs=4096",
+        "--time_based=1",
+        "--runtime=5",
+        "--norandommap=1"
+      ]
+    },
+    {
+      "name": "rand-70r30w-4k",
+      "argv": [
+        "fio",
+        "--name=rand-70r30w-4k",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=randrw",
+        "--bs=4096",
+        "--time_based=1",
+        "--runtime=5",
+        "--rwmixread=70",
+        "--norandommap=1"
+      ]
+    },
+    {
+      "name": "full-read",
+      "argv": [
+        "fio",
+        "--name=full-read",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=read",
+        "--bs=1048576",
+        "--offset=0",
+        "--size=63999836160",
+        "--readonly",
+        "--continue_on_error=read"
+      ]
+    },
+    {
+      "name": "full-read-tail",
+      "argv": [
+        "fio",
+        "--name=full-read-tail",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=read",
+        "--bs=512",
+        "--offset=63999836160",
+        "--size=163840",
+        "--readonly",
+        "--continue_on_error=read"
+      ]
+    },
+    {
+      "name": "full-integrity",
+      "argv": [
+        "fio",
+        "--name=full-integrity",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=1048576",
+        "--offset=0",
+        "--size=63999836160",
+        "--verify=crc32c",
+        "--verify_state_save=0",
+        "--continue_on_error=verify",
+        "--do_verify=1",
+        "--randseed=987654321"
+      ]
+    },
+    {
+      "name": "full-integrity-tail",
+      "argv": [
+        "fio",
+        "--name=full-integrity-tail",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=512",
+        "--offset=63999836160",
+        "--size=163840",
+        "--verify=crc32c",
+        "--verify_state_save=0",
+        "--continue_on_error=verify",
+        "--do_verify=1",
+        "--randseed=987654321"
+      ]
+    },
+    {
+      "name": "verify-only",
+      "argv": [
+        "fio",
+        "--name=verify-only",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=1048576",
+        "--offset=0",
+        "--size=63999836160",
+        "--verify=crc32c",
+        "--verify_state_save=0",
+        "--continue_on_error=verify",
+        "--verify_only=1"
+      ]
+    },
+    {
+      "name": "verify-only-tail",
+      "argv": [
+        "fio",
+        "--name=verify-only-tail",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=512",
+        "--offset=63999836160",
+        "--size=163840",
+        "--verify=crc32c",
+        "--verify_state_save=0",
+        "--continue_on_error=verify",
+        "--verify_only=1"
+      ]
+    },
+    {
+      "name": "sampled-extents-100gib",
+      "extents": [
+        {
+          "suffix": "-sample1",
+          "offset": 0,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample2",
+          "offset": 5368709120,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample3",
+          "offset": 10737418240,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample4",
+          "offset": 16106127360,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample5",
+          "offset": 21474836480,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample6",
+          "offset": 26843545600,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample7",
+          "offset": 32212254720,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample8",
+          "offset": 37580963840,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample9",
+          "offset": 42949672960,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample10",
+          "offset": 48318382080,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample11",
+          "offset": 53687091200,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample12",
+          "offset": 59055800320,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample13",
+          "offset": 64424509440,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample14",
+          "offset": 69793218560,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample15",
+          "offset": 75161927680,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample16",
+          "offset": 80530636800,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample17",
+          "offset": 85899345920,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample18",
+          "offset": 91268055040,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample19",
+          "offset": 96636764160,
+          "size": 106954752,
+          "block_size": 1048576
+        },
+        {
+          "suffix": "-sample20",
+          "offset": 107267227648,
+          "size": 106954752,
+          "block_size": 1048576
+        }
+      ]
+    },
+    {
+      "name": "sampled-integrity-sample1",
+      "argv": [
+        "fio",
+        "--name=sampled-integrity-sample1",
+        "--filename=/dev/rdisk7",
+        "--ioengine=psync",
+        "--direct=1",
+        "--iodepth=1",
+        "--output-format=json",
+        "--output=/report.json",
+        "--eta=always",
+        "--eta-interval=5",
+        "--rw=write",
+        "--bs=1048576",
+        "--offset=0",
+        "--size=106954752",
+        "--verify=crc32c",
+        "--verify_state_save=0",
+        "--continue_on_error=verify",
+        "--do_verify=1",
+        "--randseed=987654321"
+      ]
+    }
+  ],
+  "report_case": {
+    "name": "report-shape",
+    "kind": "report",
+    "top_keys": [
+      "command",
+      "disks",
+      "finished_at",
+      "fio_version",
+      "passed",
+      "platform"
+    ],
+    "command": "qualify --verify-only --sampled",
+    "fio_version": "fio-3.42",
+    "platform": "macOS 26.5.2",
+    "passed": true,
+    "disk_keys": [
+      "disk",
+      "passed",
+      "results"
+    ],
+    "result_keys": [
+      "elapsed_seconds",
+      "failure",
+      "name",
+      "note",
+      "passed",
+      "report"
+    ],
+    "disk_field_keys": [
+      "block_size",
+      "bus_protocol",
+      "device_node",
+      "ejectable",
+      "identifier",
+      "internal",
+      "io_scheduler",
+      "media_name",
+      "media_type",
+      "mounted",
+      "partitions",
+      "raw_node",
+      "removable",
+      "removable_media",
+      "removable_media_or_external",
+      "serial_number",
+      "smart_status",
+      "solid_state",
+      "total_size",
+      "transport_path",
+      "transport_speed_mbps",
+      "transport_version",
+      "whole_disk",
+      "writable"
+    ]
+  },
+  "help_case": {
+    "name": "help-texts",
+    "kind": "help",
+    "files": {
+      "tool": "help/tool.txt",
+      "disk": "help/disk.txt",
+      "info": "help/info.txt",
+      "scan": "help/scan.txt",
+      "bench": "help/bench.txt",
+      "qualify": "help/qualify.txt",
+      "shred": "help/shred.txt"
+    }
+  }
+}
