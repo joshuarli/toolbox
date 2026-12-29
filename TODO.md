@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-59 · P3 · port movies prepare to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/prepare.py
-- **Problem:** prepare orchestrates SRT matching/embedding and shrink-or-copy decisions in Python.
-- **Recommendation:** Port after probe/publish primitives land; native tests ported from test_prepare.
-- **Acceptance:** Native tests pass; shrink-or-copy decisions match Python fixtures.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-60 · P3 · port movies encode core to XSH
 
 - **Area:** python-exit
@@ -33,7 +23,6 @@ Next: 62
 - **Acceptance:** Native verified-movie tests pass; optimize/convert gates behave identically on fixtures.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** TOOL-59
 
 ### TOOL-61 · P3 · retire Python packaging and test runner
 
