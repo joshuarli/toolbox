@@ -609,7 +609,7 @@ pure reinsert_instructions(kind: Str, info: model.DiskInfo) -> List[Str] {
     ]
   } else {
     [
-      "physically remove and reinsert the disk; find its new identifier (uv run tool disk); then:",
+      "physically remove and reinsert the disk; find its new identifier (tool disk); then:",
       f"  tool disk qualify --verify-only {info.identifier}",
     ]
   }
@@ -908,20 +908,10 @@ proc run_qualify(kind: Str, parsed: Parsed) {
         fail_with(e.message)
       }
     }
-    var seed = 0
-    match integrity.fresh_seed() {
-      Ok(s) => {
-        seed = s
-      }
-      Err(e) => {
-        release_marker(marker)
-        fail_with(e.message)
-      }
-    }
     let partial = partial_for(workdir, info.identifier)
     let verify01 = if parsed.verify_only { "1" } else { "0" }
     let sampled01 = if parsed.sampled { "1" } else { "0" }
-    let extras = [f"{parsed.seconds}", verify01, sampled01, f"{seed}", partial]
+    let extras = [f"{parsed.seconds}", verify01, sampled01, "0", partial]
     var code = 0
     match spawn_worker(kind, "qualify", target, extras) {
       Ok(c) => {
@@ -1196,7 +1186,7 @@ proc run_bench_workloads(kind: Str, target: safety.Target, h: diskio.DiskHandle,
   out
 }
 
-proc run_integrity_extents(kind: Str, target: safety.Target, h: diskio.DiskHandle, raw: Path, extents: List[workloads.NamedExtent], seed: Int, verify_only: Bool, kind_name: Str, records: List[report.TestRecord]) -> List[report.TestRecord] {
+proc run_integrity_extents(kind: Str, target: safety.Target, h: diskio.DiskHandle, raw: Path, extents: List[workloads.NamedExtent], nonce: Bytes, verify_only: Bool, kind_name: Str, records: List[report.TestRecord]) -> List[report.TestRecord] {
   var out = records
   var stopped = false
   for named in extents {
@@ -1206,7 +1196,7 @@ proc run_integrity_extents(kind: Str, target: safety.Target, h: diskio.DiskHandl
     worker_revalidate(kind, target, "unmounted")
     let name = integrity.integrity_name(kind_name, named.suffix)
     print_banner(name)
-    match integrity.run_suite(h, raw, kind_name, [named], seed, verify_only, target.info.block_size) {
+    match integrity.run_suite(h, raw, kind_name, [named], nonce, verify_only, target.info.block_size) {
       Ok(suite) => {
         var record = report.TestRecord(
           name: name,
@@ -1323,7 +1313,8 @@ proc worker_main(rest: List[Str]) {
     worker_fail(f"{identifier} geometry changed since selection")
   }
   let target = safety.Target(info: info, attachment_id: expected_attachment)
-  let writable_mode = mode != "scan" and mode != "bench" and mode != "probe"
+  let qualify_verify_only = mode == "qualify" and rest.len() > 8 and rest[8] == "1"
+  let writable_mode = mode != "scan" and mode != "bench" and mode != "probe" and !qualify_verify_only
   let handle = diskio.open_raw(fp"{raw}", writable: writable_mode, direct: kind == "linux")
   match handle {
     Err(e) => {
@@ -1373,7 +1364,17 @@ proc worker_main(rest: List[Str]) {
         let seconds = if rest.len() > 7 { rest[7].parse_int() ?? 30 } else { 30 }
         let verify_only = rest.len() > 8 and rest[8] == "1"
         let sampled = rest.len() > 9 and rest[9] == "1"
-        let seed = if rest.len() > 10 { rest[10].parse_int() ?? 0 } else { 0 }
+        var nonce = bytes.zero(0)?
+        if !verify_only {
+          match integrity.fresh_nonce() {
+            Ok(drawn) => {
+              nonce = drawn
+            }
+            Err(e) => {
+              worker_fail(e.message)
+            }
+          }
+        }
         let partial = if rest.len() > 11 { rest[11] } else { "none" }
         match backend.physical_disks(kind) {
           Ok(physical) => {
@@ -1421,7 +1422,7 @@ proc worker_main(rest: List[Str]) {
           }
         }
         if !failed_early {
-          records = run_integrity_extents(kind, target, h, raw_path, extents, seed, verify_only, kind_name, records)
+          records = run_integrity_extents(kind, target, h, raw_path, extents, nonce, verify_only, kind_name, records)
         }
         var all_passed_before = true
         for rec in records {

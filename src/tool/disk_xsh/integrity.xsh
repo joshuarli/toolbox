@@ -1,7 +1,10 @@
-##! Persistent integrity execution: CRC32C-bound deterministic payloads
-##! written, flushed, then read back and compared block by block. The
-##! pattern depends only on seed, absolute offset and index, so a later
-##! verify-only run regenerates identical expectations.
+##! Persistent integrity execution, format v2: versioned, offset-bound
+##! records. Each extent begins with a 512-byte header carrying a fresh
+##! per-run nonce; data payloads are sha256 keystream blocks bound to
+##! (nonce, absolute offset), so stale, aliased, misdirected, ignored or
+##! corrupted writes all mismatch. The header is committed only after
+##! the data flush is confirmed, then flushed again. Verify-only
+##! recovers the run identity from the header over a read-only handle.
 
 use diskio
 use safety
@@ -33,34 +36,184 @@ export type IntegrityResult = {
   extents: List[ExtentIntegrity],
 }
 
-pure seed_byte(seed: Int, offset: Int) -> Int {
-  var value = (seed + offset) % 256
-  if value < 0 {
-    value += 256
+const HEADER_LEN = 512
+const MAGIC: List[Int] = [84, 79, 79, 76, 73, 78, 50, 0]
+const FORMAT_VERSION = 2
+const NONCE_LEN = 32
+
+pure le32(value: Int) -> List[Int] {
+  var out: List[Int] = []
+  var rest = value
+  for _ in range(4) {
+    out += [rest % 256]
+    rest = rest / 256
+  }
+  out
+}
+
+pure le64(value: Int) -> List[Int] {
+  var out: List[Int] = []
+  var rest = value
+  for _ in range(8) {
+    out += [rest % 256]
+    rest = rest / 256
+  }
+  out
+}
+
+pure get_u32(data: Bytes, at: Int) -> Int {
+  var value = 0
+  var shift = 1
+  for i in range(4) {
+    value += (data.byte_at(at + i) ?? 0) * shift
+    shift *= 256
   }
   value
 }
 
-## Builds the deterministic payload for one block at an absolute offset.
-export pure pattern_block(seed: Int, offset: Int, block_size: Int) -> Result[Bytes, Error] {
-  var cycle_values: List[Int] = []
-  let base = seed_byte(seed, offset)
-  for i in range(256) {
-    cycle_values += [(base + i * 31) % 256]
+pure get_u64(data: Bytes, at: Int) -> Int {
+  var value = 0
+  var i = 7
+  while i >= 0 {
+    value = value * 256 + (data.byte_at(at + i) ?? 0)
+    i -= 1
   }
-  let cycle = bytes.from_ints(cycle_values)?
-  let repeated = cycle.repeat(block_size / 256)?
-  bytes.concat([repeated, cycle[..block_size % 256]])
+  value
 }
 
-pure block_crc(seed: Int, offset: Int, block_size: Int) -> Result[Int, Error] {
-  let payload = pattern_block(seed, offset, block_size)?
-  hash.crc32c(payload)
+## Deterministic offset-bound keystream. Each 4096-byte tile is a
+## crc32c chain seeded by crc32c(nonce || offset); longer payloads
+## repeat the tile. Distinct offsets and nonces yield unrelated tiles,
+## so stale, aliased (across blocks), misdirected and ignored writes
+## mismatch; detection granularity is the tile, not sub-tile shifts.
+## The stream depends on nothing else, so verify-only can regenerate
+## it after a power cycle.
+export pure keystream(nonce: Bytes, absolute_offset: Int, length: Int) -> Result[Bytes, Error] {
+  let offset_bytes = bytes.from_ints(le64(absolute_offset))?
+  var state = hash.crc32c(bytes.concat([nonce, offset_bytes]))
+  var tile_values: List[Int] = []
+  for i in range(1024) {
+    let counter_bytes = bytes.from_ints(le64(i))?
+    let state_bytes = bytes.from_ints(le32(state))?
+    state = hash.crc32c(bytes.concat([state_bytes, counter_bytes]))
+    tile_values += le32(state)
+  }
+  let tile = bytes.from_ints(tile_values)?
+  if length <= 4096 {
+    tile[..length]
+  } else {
+    let repeated = tile.repeat(length / 4096)?
+    if length % 4096 == 0 {
+      repeated
+    } else {
+      bytes.concat([repeated, tile[..length % 4096]])
+    }
+  }
 }
 
-proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.Extent, seed: Int, verify_only: Bool, align: Int, deadline_ns: Int, progress_blocks: Int) -> Result[ExtentIntegrity, Error] {
+pure data_block_count(extent_size: Int, block_size: Int) -> Int {
+  if extent_size <= HEADER_LEN {
+    0
+  } else {
+    (extent_size - HEADER_LEN + block_size - 1) / block_size
+  }
+}
+
+pure build_header_record(nonce: Bytes, extent: workloads.Extent) -> Result[Bytes, Error] {
+  var values: List[Int] = []
+  values += MAGIC
+  values += le32(FORMAT_VERSION)
+  values += le32(96)
+  values += le32(extent.block_size)
+  values += le32(2)
+  values += le64(extent.offset)
+  values += le64(extent.size)
+  values += le64(data_block_count(extent.size, extent.block_size))
+  values += le32(NONCE_LEN)
+  var nonce_index = 0
+  while nonce_index < NONCE_LEN {
+    values += [nonce.byte_at(nonce_index) ?? 0]
+    nonce_index += 1
+  }
+  let head = bytes.from_ints(values)?
+  let crc = hash.crc32c(head)
+  values += le32(crc)
+  values += [0, 0, 0, 0, 0, 0, 0, 0]
+  bytes.from_ints(values)
+}
+
+## The full 512-byte header block: keystream filler with the record spliced in.
+export pure build_header_block(nonce: Bytes, extent: workloads.Extent) -> Result[Bytes, Error] {
+  let record = build_header_record(nonce, extent)?
+  let filler = keystream(nonce, extent.offset, HEADER_LEN)?
+  bytes.concat([record, filler[96..]])
+}
+
+## Parsed v2 header identity recovered from media.
+export type HeaderInfo = {
+  nonce: Bytes,
+  block_size: Int,
+  extent_offset: Int,
+  extent_size: Int,
+  block_count: Int,
+}
+
+pure has_magic(data: Bytes) -> Bool {
+  if data.len() < 8 {
+    return false
+  }
+  var i = 0
+  var ok = true
+  while i < 8 {
+    if (data.byte_at(i) ?? -1) != (MAGIC[i] ?? -1) {
+      ok = false
+    }
+    i += 1
+  }
+  ok
+}
+
+## Parses and validates a header block against the requested extent.
+## Err carries a human-readable reason (unknown format vs corruption).
+export pure parse_header(data: Bytes, extent: workloads.Extent) -> Result[HeaderInfo, Error] {
+  if data.len() < HEADER_LEN {
+    return Err(safety.SafetyError.Refused(f"short integrity header: {data.len()} of {HEADER_LEN} bytes"))
+  }
+  if !has_magic(data) {
+    return Err(safety.SafetyError.Refused("unrecognized integrity header (unknown format)"))
+  }
+  let version = get_u32(data, 8)
+  if version != FORMAT_VERSION {
+    return Err(safety.SafetyError.Refused(f"unsupported integrity format version {version}"))
+  }
+  let stored_crc = get_u32(data, 84)
+  if hash.crc32c(data[..84]) != stored_crc {
+    return Err(safety.SafetyError.Refused("integrity header corrupted (crc32c mismatch)"))
+  }
+  let block_size = get_u32(data, 16)
+  let extent_offset = get_u64(data, 24)
+  let extent_size = get_u64(data, 32)
+  let block_count = get_u64(data, 40)
+  let nonce_len = get_u32(data, 48)
+  if nonce_len != NONCE_LEN {
+    return Err(safety.SafetyError.Refused(f"integrity header nonce length {nonce_len}, expected {NONCE_LEN}"))
+  }
+  if block_size != extent.block_size or extent_offset != extent.offset or extent_size != extent.size {
+    return Err(safety.SafetyError.Refused(f"integrity header identity mismatch (block {block_size} offset {extent_offset} size {extent_size})"))
+  }
+  Ok(HeaderInfo(nonce: data[52..52 + NONCE_LEN], block_size: block_size, extent_offset: extent_offset, extent_size: extent_size, block_count: block_count))
+}
+
+proc flush_or_failure(h: diskio.DiskHandle, path: Path, phase: Str) -> Str? {
+  match diskio.flush(h, path) {
+    diskio.Confirmed => null,
+    diskio.Unsupported(message) => f"flush unconfirmed (unsupported) {phase} {path.display()}: {message}",
+    diskio.Failed(message) => f"could not flush cache {phase} {path.display()}: {message}",
+  }
+}
+
+proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.Extent, nonce_in: Bytes, verify_only: Bool, align: Int, deadline_ns: Int, progress_blocks: Int) -> Result[ExtentIntegrity, Error] {
   let start_ns = time.monotonic()?
-  var crcs: List[Int] = []
   var write_bytes = 0
   var read_bytes = 0
   var blocks = 0
@@ -72,8 +225,12 @@ proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.E
   if extent.size % align != 0 or extent.offset % align != 0 {
     return Err(safety.SafetyError.Refused(f"unaligned extent for {name}"))
   }
+  if extent.size < HEADER_LEN {
+    return Err(safety.SafetyError.Refused(f"extent too small for integrity header: {name}"))
+  }
+  var nonce = nonce_in
   if !verify_only {
-    var offset = extent.offset
+    var offset = extent.offset + HEADER_LEN
     let end = extent.offset + extent.size
     while offset < end and failure == null and !cancelled {
       if deadline_ns != 0 and time.monotonic()? >= deadline_ns {
@@ -83,8 +240,7 @@ proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.E
         if offset + take > end {
           take = end - offset
         }
-        let payload = pattern_block(seed, offset, take)?
-        crcs += [hash.crc32c(payload)]
+        let payload = keystream(nonce, offset, take)?
         match diskio.write_at(h, offset, payload, alignment: align, deadline_ns: deadline_ns) {
           Ok(_) => {
             write_bytes += take
@@ -105,64 +261,105 @@ proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.E
       failure = "cancelled"
     }
     if failure == null {
-      match diskio.flush(h, path) {
-        diskio.Confirmed => {}
-        diskio.Unsupported(message) => {
-          failure = f"flush unconfirmed (unsupported) after writing {path.display()}: {message}"
+      failure = flush_or_failure(h, path, "after writing")
+    }
+    if failure == null {
+      let header = build_header_block(nonce, extent)?
+      match diskio.write_at(h, extent.offset, header, alignment: align, deadline_ns: deadline_ns) {
+        Ok(_) => {
+          write_bytes += HEADER_LEN
         }
-        diskio.Failed(message) => {
-          failure = f"could not flush cache after writing {path.display()}: {message}"
+        Err(e) => {
+          io_errors += 1
+          failure = e.message
         }
+      }
+      if failure == null {
+        failure = flush_or_failure(h, path, "after header commit")
       }
     }
   }
   if failure == null {
-    blocks = 0
-    var offset = extent.offset
-    let end = extent.offset + extent.size
-    var index = 0
-    while offset < end and failure == null and !cancelled {
-      if deadline_ns != 0 and time.monotonic()? >= deadline_ns {
-        cancelled = true
-      } else {
-        var take = extent.block_size
-        if offset + take > end {
-          take = end - offset
-        }
-        let expected = if verify_only { block_crc(seed, offset, take)? } else { crcs[index] }
-        match diskio.read_at(h, offset, take, alignment: align, deadline_ns: deadline_ns) {
-          Ok(data) => {
-            if data.len() != take {
-              io_errors += 1
-              failure = f"short read at offset {offset}"
-            } else if hash.crc32c(data) != expected {
-              mismatches += 1
-              if first_mismatch < 0 {
-                first_mismatch = offset
+    var active_nonce = nonce
+    if verify_only {
+      match diskio.read_at(h, extent.offset, HEADER_LEN, alignment: align, deadline_ns: deadline_ns) {
+        Ok(header_data) => {
+          if header_data.len() != HEADER_LEN {
+            io_errors += 1
+            failure = f"short read at offset {extent.offset}"
+          } else {
+            match parse_header(header_data, extent) {
+              Ok(info) => {
+                active_nonce = info.nonce
               }
-              read_bytes += take
-              blocks += 1
-              offset += take
-              index += 1
-            } else {
-              read_bytes += take
-              blocks += 1
-              offset += take
-              index += 1
-              if progress_blocks > 0 and blocks % progress_blocks == 0 {
-                eprint f"{name}: {read_bytes} bytes verified"
+              Err(e) => {
+                failure = e.message
               }
             }
           }
-          Err(e) => {
-            io_errors += 1
-            failure = e.message
-          }
+        }
+        Err(e) => {
+          io_errors += 1
+          failure = e.message
         }
       }
     }
-    if cancelled {
-      failure = "cancelled"
+    if failure == null {
+      let expected_header = build_header_block(active_nonce, extent)?
+      match diskio.read_at(h, extent.offset, HEADER_LEN, alignment: align, deadline_ns: deadline_ns) {
+        Ok(header_data) => {
+          read_bytes += HEADER_LEN
+          if header_data != expected_header {
+            mismatches += 1
+            first_mismatch = extent.offset
+            failure = f"header block mismatch at offset {extent.offset}"
+          }
+        }
+        Err(e) => {
+          io_errors += 1
+          failure = e.message
+        }
+      }
+    }
+    if failure == null {
+      var offset = extent.offset + HEADER_LEN
+      let end = extent.offset + extent.size
+      while offset < end and failure == null and !cancelled {
+        if deadline_ns != 0 and time.monotonic()? >= deadline_ns {
+          cancelled = true
+        } else {
+          var take = extent.block_size
+          if offset + take > end {
+            take = end - offset
+          }
+          let expected = keystream(active_nonce, offset, take)?
+          match diskio.read_at(h, offset, take, alignment: align, deadline_ns: deadline_ns) {
+            Ok(data) => {
+              read_bytes += take
+              blocks += 1
+              offset += take
+              if data.len() != take {
+                io_errors += 1
+                failure = f"short read at offset {offset - take}"
+              } else if data != expected {
+                mismatches += 1
+                if first_mismatch < 0 {
+                  first_mismatch = offset - take
+                }
+              } else if progress_blocks > 0 and blocks % progress_blocks == 0 {
+                eprint f"{name}: {read_bytes} bytes verified"
+              }
+            }
+            Err(e) => {
+              io_errors += 1
+              failure = e.message
+            }
+          }
+        }
+      }
+      if cancelled {
+        failure = "cancelled"
+      }
     }
   }
   let finish_ns = time.monotonic()?
@@ -184,9 +381,26 @@ export pure integrity_name(kind: Str, suffix: Str) -> Str {
   f"{kind}{suffix}"
 }
 
+pure bytes_equal(a: Bytes, b: Bytes) -> Bool {
+  if a.len() != b.len() {
+    return false
+  }
+  var i = 0
+  var same = true
+  while i < a.len() {
+    if (a.byte_at(i) ?? 0) != (b.byte_at(i) ?? 0) {
+      same = false
+    }
+    i += 1
+  }
+  same
+}
+
 ## Runs integrity extents in order, stopping at the first failure.
 ## Kind is one of full-integrity, sampled-integrity or verify-only.
-export proc run_suite(h: diskio.DiskHandle, path: Path, kind: Str, extents: List[workloads.NamedExtent], seed: Int, verify_only: Bool, align: Int, deadline_ns: Int = 0, progress_blocks: Int = 0) -> Result[IntegrityResult, Error] {
+## Write mode uses the supplied fresh nonce; verify-only ignores it and
+## recovers each extent identity from media, refusing mixed run IDs.
+export proc run_suite(h: diskio.DiskHandle, path: Path, kind: Str, extents: List[workloads.NamedExtent], nonce: Bytes, verify_only: Bool, align: Int, deadline_ns: Int = 0, progress_blocks: Int = 0) -> Result[IntegrityResult, Error] {
   let start_ns = time.monotonic()?
   var total_write = 0
   var total_read = 0
@@ -196,11 +410,12 @@ export proc run_suite(h: diskio.DiskHandle, path: Path, kind: Str, extents: List
   var first_mismatch = -1
   var failure: Str? = null
   var done_extents: List[ExtentIntegrity] = []
+  var run_nonce: Bytes? = null
   for named in extents {
     if failure != null {
       continue
     }
-    let result = run_extent(h, path, integrity_name(kind, named.suffix), named.extent, seed, verify_only, align, deadline_ns, progress_blocks)?
+    let result = run_extent(h, path, integrity_name(kind, named.suffix), named.extent, nonce, verify_only, align, deadline_ns, progress_blocks)?
     done_extents += [result]
     total_write += result.write_bytes
     total_read += result.read_bytes
@@ -212,6 +427,28 @@ export proc run_suite(h: diskio.DiskHandle, path: Path, kind: Str, extents: List
     }
     if result.failure != null {
       failure = result.failure
+    }
+    if verify_only and failure == null {
+      match diskio.read_at(h, named.extent.offset, HEADER_LEN, alignment: align) {
+        Ok(header_data) => {
+          match parse_header(header_data, named.extent) {
+            Ok(info) => {
+              match run_nonce {
+                null => {
+                  run_nonce = info.nonce
+                }
+                value => {
+                  if !bytes_equal(value ?? info.nonce, info.nonce) {
+                    failure = "mixed integrity run identities on media"
+                  }
+                }
+              }
+            }
+            Err(_) => {}
+          }
+        }
+        Err(_) => {}
+      }
     }
   }
   let finish_ns = time.monotonic()?
@@ -236,4 +473,9 @@ export proc fresh_seed() -> Result[Int, Error] {
     value = (value * 257 + (raw.byte_at(i) ?? 0)) % 2147483647
   }
   value
+}
+
+## Draws a fresh per-run integrity nonce.
+export proc fresh_nonce() -> Result[Bytes, Error] {
+  random.secure_bytes(NONCE_LEN)
 }

@@ -2,11 +2,69 @@ use diskio
 use integrity
 use workloads
 
-test test_pattern_crc_parity {
-  assert hash.crc32c(integrity.pattern_block(42, 0, 512)?) == 664893549
-  assert hash.crc32c(integrity.pattern_block(42, 4096, 512)?) == 664893549
-  assert hash.crc32c(integrity.pattern_block(987654321, 1048576, 4096)?) == 1577438421
-  assert hash.crc32c(integrity.pattern_block(7, 63999836160, 163840)?) == 2771547672
+proc test_nonce() -> Result[Bytes, Error] {
+  var values: List[Int] = []
+  for i in range(32) {
+    values += [i + 1]
+  }
+  bytes.from_ints(values)
+}
+
+proc other_nonce() -> Result[Bytes, Error] {
+  var values: List[Int] = []
+  for i in range(32) {
+    values += [200 - i]
+  }
+  bytes.from_ints(values)
+}
+
+test test_keystream_is_offset_and_nonce_bound {
+  let nonce = test_nonce()?
+  let a = integrity.keystream(nonce, 0, 512)?
+  let b = integrity.keystream(nonce, 512, 512)?
+  let c = integrity.keystream(other_nonce()?, 0, 512)?
+  let a2 = integrity.keystream(nonce, 0, 512)?
+  assert a == a2
+  assert a != b
+  assert a != c
+}
+
+test test_header_roundtrip_and_corruption {
+  let extent = workloads.Extent(offset: 1048576, size: 2097152, block_size: 1048576)
+  let block = integrity.build_header_block(test_nonce()?, extent)?
+  match integrity.parse_header(block, extent) {
+    Ok(info) => {
+      assert info.nonce == test_nonce()?
+      assert info.block_count == 2
+    }
+    Err(e) => {
+      fail f"header parse failed: {e.message}"
+    }
+  }
+  var corrupted: List[Int] = []
+  for i in range(block.len()) {
+    var v = block.byte_at(i) ?? 0
+    if i == 20 {
+      v = (v + 1) % 256
+    }
+    corrupted += [v]
+  }
+  match integrity.parse_header(bytes.from_ints(corrupted)?, extent) {
+    Ok(_) => {
+      fail "corrupted header accepted"
+    }
+    Err(e) => {
+      assert "corrupted" in e.message
+    }
+  }
+  match integrity.parse_header(bytes.zero(512)?, extent) {
+    Ok(_) => {
+      fail "zero header accepted"
+    }
+    Err(e) => {
+      assert "unrecognized" in e.message
+    }
+  }
 }
 
 test test_sampled_last_region_reaches_end {
@@ -34,13 +92,27 @@ proc tamper(path: Path, offset: Int) -> Result[Unit, Error] {
   diskio.close(h)
 }
 
+proc copy_block(path: Path, from_offset: Int, to_offset: Int, length: Int) -> Result[Unit, Error] {
+  let h = diskio.open_regular(path, writable: true, create: false)?
+  let data = diskio.read_at(h, from_offset, length)?
+  let _ = diskio.write_at(h, to_offset, data)?
+  diskio.close(h)
+}
+
+proc zero_region(path: Path, offset: Int, length: Int) -> Result[Unit, Error] {
+  let h = diskio.open_regular(path, writable: true, create: false)?
+  let zeros = bytes.zero(length)?
+  let _ = diskio.write_at(h, offset, zeros)?
+  diskio.close(h)
+}
+
 test test_full_integrity_write_verify { |ctx|
   let dir = test.temp_dir(ctx, name: "integrity-full")?
   let path = dir / "data.bin"
   let total = 1048576 + 512
   let h = diskio.open_regular(path, writable: true, create: true)?
   let extents = workloads.full_capacity_extents(total, 512)
-  let result = integrity.run_suite(h, path, "full-integrity", extents, 42, false, 512)?
+  let result = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
   assert result.failure == null
   assert result.mismatches == 0
   assert result.io_errors == 0
@@ -52,24 +124,160 @@ test test_full_integrity_write_verify { |ctx|
   diskio.close(h)?
 }
 
-test test_verify_only_detects_corruption { |ctx|
+test test_verify_only_recovers_identity_from_media { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-recover")?
+  let path = dir / "data.bin"
+  let total = 2097664
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let extents = workloads.full_capacity_extents(total, 512)
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  diskio.close(h)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure == null
+  assert checked.write_bytes == 0
+  assert checked.mismatches == 0
+  assert checked.read_bytes == total
+  diskio.close(ro)?
+}
+
+test test_verify_only_detects_data_corruption { |ctx|
   let dir = test.temp_dir(ctx, name: "integrity-corrupt")?
   let path = dir / "data.bin"
   let total = 2097664
   let h = diskio.open_regular(path, writable: true, create: true)?
   let extents = workloads.full_capacity_extents(total, 512)
-  let written = integrity.run_suite(h, path, "full-integrity", extents, 7, false, 512)?
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  diskio.close(h)?
+  tamper(path, 512)?
+  tamper(path, 1049088)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure == null
+  assert checked.mismatches == 2
+  assert checked.first_mismatch_offset == 512
+  diskio.close(ro)?
+}
+
+test test_verify_only_detects_header_corruption { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-hdr-corrupt")?
+  let path = dir / "data.bin"
+  let total = 2097152
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let extents = workloads.full_capacity_extents(total, 512)
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
   assert written.failure == null
   diskio.close(h)?
   tamper(path, 0)?
-  tamper(path, 1048576)?
-  tamper(path, 2097152)?
   let ro = diskio.open_regular(path, writable: false, create: false)?
-  let checked = integrity.run_suite(ro, path, "verify-only", extents, 7, true, 512)?
-  assert checked.failure == null
-  assert checked.write_bytes == 0
-  assert checked.mismatches == 3
-  assert checked.first_mismatch_offset == 0
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure != null
+  assert "header" in (checked.failure ?? "")
+  diskio.close(ro)?
+}
+
+test test_stale_block_from_previous_run_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-stale")?
+  let path = dir / "data.bin"
+  let total = 2097152
+  let extents = workloads.full_capacity_extents(total, 512)
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let first = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert first.failure == null
+  let saved = diskio.read_at(h, 512, 4096)?
+  let second = integrity.run_suite(h, path, "full-integrity", extents, other_nonce()?, false, 512)?
+  assert second.failure == null
+  let _ = diskio.write_at(h, 512, saved)?
+  diskio.close(h)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.mismatches >= 1
+  assert checked.first_mismatch_offset == 512
+  diskio.close(ro)?
+}
+
+test test_aliased_block_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-alias")?
+  let path = dir / "data.bin"
+  let total = 4194304
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let extents = workloads.full_capacity_extents(total, 512)
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  diskio.close(h)?
+  copy_block(path, 512, 1049088, 4096)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.mismatches >= 1
+  assert checked.first_mismatch_offset == 1049088
+  diskio.close(ro)?
+}
+
+test test_ignored_writes_counterfeit_capacity_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-counterfeit")?
+  let path = dir / "data.bin"
+  let total = 4194304
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let extents = workloads.full_capacity_extents(total, 512)
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  diskio.close(h)?
+  zero_region(path, 2097152, 2097152)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.mismatches >= 1
+  assert checked.first_mismatch_offset >= 1049088
+  diskio.close(ro)?
+}
+
+test test_truncated_media_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-truncated")?
+  let path = dir / "data.bin"
+  let total = 4194304
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let extents = workloads.full_capacity_extents(total, 512)
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  let head = diskio.read_at(h, 0, 2097664)?
+  diskio.close(h)?
+  let short_path = dir / "short.bin"
+  short_path.write(head)?
+  let ro = diskio.open_regular(short_path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, short_path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure != null or checked.io_errors > 0 or checked.mismatches > 0
+  diskio.close(ro)?
+}
+
+test test_mixed_run_identities_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-mixed")?
+  let path = dir / "data.bin"
+  let total = 1048576 + 512
+  let extents = workloads.full_capacity_extents(total, 512)
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512)?
+  assert written.failure == null
+  let tail_only = [extents[1]]
+  let rewritten = integrity.run_suite(h, path, "full-integrity", tail_only, other_nonce()?, false, 512)?
+  assert rewritten.failure == null
+  diskio.close(h)?
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure != null
+  assert "mixed" in (checked.failure ?? "")
+  diskio.close(ro)?
+}
+
+test test_unknown_format_detected { |ctx|
+  let dir = test.temp_dir(ctx, name: "integrity-unknown")?
+  let path = dir / "data.bin"
+  path.write(bytes.zero(2097152)?)?
+  let extents = workloads.full_capacity_extents(2097152, 512)
+  let ro = diskio.open_regular(path, writable: false, create: false)?
+  let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
+  assert checked.failure != null
+  assert "unrecognized" in (checked.failure ?? "")
   diskio.close(ro)?
 }
 
@@ -79,7 +287,7 @@ test test_sampled_integrity_on_sparse_file { |ctx|
   let total = 2148007936
   let sampled = workloads.sampled_extents(total, 512)
   let h = diskio.open_regular(path, writable: true, create: true)?
-  let result = integrity.run_suite(h, path, "sampled-integrity", sampled, 99, false, 512)?
+  let result = integrity.run_suite(h, path, "sampled-integrity", sampled, test_nonce()?, false, 512)?
   assert result.failure == null
   assert result.mismatches == 0
   var expected = 0
@@ -98,7 +306,7 @@ test test_integrity_cancellation { |ctx|
   let total = 8388608
   let h = diskio.open_regular(path, writable: true, create: true)?
   let extents = workloads.full_capacity_extents(total, 512)
-  let result = integrity.run_suite(h, path, "full-integrity", extents, 42, false, 512, deadline_ns: -1)?
+  let result = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, 512, deadline_ns: -1)?
   assert result.failure == "cancelled"
   assert result.read_bytes == 0
   diskio.close(h)?
@@ -110,7 +318,7 @@ test test_flush_failure_surfaces { |ctx|
   path.write(bytes.zero(4096)?)?
   let h = diskio.open_raw(path, writable: true, direct: false)?
   let extents = [workloads.NamedExtent(suffix: "", extent: workloads.Extent(offset: 0, size: 4096, block_size: 512))]
-  let result = integrity.run_suite(h, dir / "missing.bin", "full-integrity", extents, 42, false, 512)?
+  let result = integrity.run_suite(h, dir / "missing.bin", "full-integrity", extents, test_nonce()?, false, 512)?
   assert result.failure != null
   assert "flush" in (result.failure ?? "")
   diskio.close(h)?
