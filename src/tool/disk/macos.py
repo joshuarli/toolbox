@@ -234,7 +234,7 @@ def unmount_disk(device_node: str) -> None:
 
 
 @contextlib.contextmanager
-def automount_inhibited() -> Generator[None]:
+def automount_inhibited(_identifier: str, _attachment_id: int) -> Generator[None]:
     """No hotplug automounter races raw access on macOS."""
     yield
 

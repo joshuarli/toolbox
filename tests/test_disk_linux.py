@@ -30,10 +30,12 @@ def test_automount_inhibited_leaves_own_marker_only_during_the_block(tmp_path: P
     with patch.object(linux, "AUTOMOUNT_INHIBIT_DIR", inhibit_dir), patch.object(
         linux, "run_privileged", run_privileged
     ):
-        with linux.automount_inhibited():
-            assert set(inhibit_dir.iterdir()) == {other, inhibit_dir / str(os.getpid())}
+        with linux.automount_inhibited("sdb", 26):
+            marker = inhibit_dir / str(os.getpid())
+            assert set(inhibit_dir.iterdir()) == {other, marker}
+            assert marker.read_text() == "D:26\nN:sdb\n"
         assert set(inhibit_dir.iterdir()) == {other}
-        with pytest.raises(RuntimeError, match="boom"), linux.automount_inhibited():
+        with pytest.raises(RuntimeError, match="boom"), linux.automount_inhibited("sdb", 26):
             raise RuntimeError("boom")
         assert set(inhibit_dir.iterdir()) == {other}
     assert commands[0][:2] == ["mkdir", "-p"]

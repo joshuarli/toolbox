@@ -951,7 +951,11 @@ def _run_read_only(args: argparse.Namespace, command: str, tests: Callable[[Disk
         else:
             print("\nREAD ONLY: nothing is written, and mounted volumes stay mounted.")
             revalidate = revalidate_readable
-        inhibit = backend.automount_inhibited() if args.unmount else contextlib.nullcontext()
+        inhibit = (
+            backend.automount_inhibited(target.info.identifier, target.registry_entry_id)
+            if args.unmount
+            else contextlib.nullcontext()
+        )
         with inhibit:
             if args.unmount:
                 backend.unmount_disk(target.info.device_node)
@@ -997,7 +1001,7 @@ def _qualify_one(
         )
     confirm_target(info.identifier, verify_only=verify_only)
     revalidate_erasable(target)
-    with backend.automount_inhibited():
+    with backend.automount_inhibited(info.identifier, target.registry_entry_id):
         backend.unmount_disk(info.device_node)
         if not backend.is_raw_device(info.raw_node):
             raise SafetyError(f"raw device is unavailable: {info.raw_node}")

@@ -481,17 +481,23 @@ def unmount_disk(device_node: str) -> None:
 
 
 @contextlib.contextmanager
-def automount_inhibited() -> Generator[None]:
-    """Keep hotplug automounters from remounting disks under raw access.
-
-    Leaves a marker named for this process in AUTOMOUNT_INHIBIT_DIR; the
-    automounter skips mounting while any live process's marker is present
-    and prunes markers whose process is gone.
-    """
+def automount_inhibited(identifier: str, attachment_id: int) -> Generator[None]:
+    """Keep hotplug automounters from remounting this disk under raw access."""
     marker = AUTOMOUNT_INHIBIT_DIR / str(os.getpid())
     if run_privileged(["mkdir", "-p", str(AUTOMOUNT_INHIBIT_DIR)]) != 0 or run_privileged(["touch", str(marker)]) != 0:
         raise DiskError(f"could not inhibit automounting with {marker}")
     try:
+        marker_contents = f"D:{attachment_id}\nN:{identifier}\n"
+        marker_write = [
+            sys.executable,
+            "-I",
+            "-c",
+            "from pathlib import Path; import sys; Path(sys.argv[1]).write_text(sys.argv[2])",
+            str(marker),
+            marker_contents,
+        ]
+        if run_privileged(marker_write) != 0:
+            raise DiskError(f"could not write automount inhibit marker {marker}")
         yield
     finally:
         if run_privileged(["rm", "-f", str(marker)]) != 0:
