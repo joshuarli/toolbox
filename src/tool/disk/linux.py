@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import os
 import re
 import shutil
@@ -21,6 +20,7 @@ import sys
 from collections.abc import Generator, Sequence
 from pathlib import Path
 
+from tool.disk import ata
 from tool.disk.errors import DiskError
 
 SYS_BLOCK = Path("/sys/block")
@@ -251,29 +251,11 @@ def _media_name(identifier: str, block_root: Path) -> str:
 
 
 def _smart_status(identifier: str) -> str:
-    smartctl = shutil.which("smartctl")
-    if smartctl is None:
-        return ""
     try:
-        process = subprocess.run(
-            [smartctl, "-H", "-d", "auto", "--json=u", f"/dev/{identifier}"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        result = ata.with_device(f"/dev/{identifier}", ata.smart_status, writable=False)
+    except (OSError, ata.AtaError):
         return ""
-    try:
-        parsed = json.loads(process.stdout)
-        passed = parsed["smart_status"]["passed"]
-    except (ValueError, KeyError, TypeError):
-        return ""
-    if passed is True:
-        return "Verified"
-    if passed is False:
-        return "Failing"
-    return ""
+    return result or ""
 
 
 def disk_info_from_sysfs(

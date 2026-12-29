@@ -1,10 +1,9 @@
-"""Inspect, scan, benchmark and destructively qualify whole disks with fio.
+"""Inspect, scan, benchmark, qualify and shred whole disks.
 
-Platform policy: this module holds pure logic (disk description parsing,
-safety validation, fio argv construction, report parsing) plus thin
-orchestration. Every platform specificity lives in the selected backend
-module (:mod:`tool.disk.macos` on Darwin, :mod:`tool.disk.linux` on Linux),
-which speaks the same helper shapes.
+Platform policy: this module holds disk description parsing, safety
+validation, workload construction and command orchestration. Every platform
+specificity lives in the selected backend module (:mod:`tool.disk.macos` on
+Darwin, :mod:`tool.disk.linux` on Linux), which speaks the same helper shapes.
 """
 
 from __future__ import annotations
@@ -595,6 +594,20 @@ def confirm_target(
         raise DiskError("confirmation did not match")
 
 
+def confirm_shred_target(identifier: str, *, input_fn: Callable[[str], str] = input) -> None:
+    expected = f"SHRED {identifier}"
+    response = input_fn(f"Type exactly {expected!r} to continue: ")
+    if response != expected:
+        raise DiskError("confirmation did not match")
+
+
+def confirm_recovery_target(identifier: str, *, input_fn: Callable[[str], str] = input) -> None:
+    expected = f"RECOVER ATA {identifier}"
+    response = input_fn(f"Type exactly {expected!r} to continue: ")
+    if response != expected:
+        raise DiskError("confirmation did not match")
+
+
 def _tri_state_label(value: bool | None) -> str:
     if value is None:
         return "unknown"
@@ -1055,6 +1068,77 @@ def qualify(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def shred(args: argparse.Namespace) -> int:
+    preflight.check_platform()
+    if args.multi_pass:
+        raise DiskError("multi-pass shredding is not implemented; no disk was changed")
+    if args.crypto_erase:
+        raise DiskError("cryptographic erase is not implemented; no disk was changed")
+    targets = select_targets(args.disk, require_erasable)
+    failed = False
+    for target in targets:
+        info = target.info
+        print_disk(info)
+        if args.recover:
+            print("\nRecovery clears toolbox's temporary ATA password. It does not confirm an interrupted erase completed.")
+            confirm_recovery_target(info.identifier)
+            mode = "recover"
+        elif args.overwrite:
+            print(
+                "\nSHRED: one host zero-overwrite pass, then a complete read-back verification. "
+                "This can take hours on a large disk and cannot clear hidden or remapped sectors."
+            )
+            confirm_shred_target(info.identifier)
+            mode = "overwrite"
+        else:
+            probe = [
+                sys.executable,
+                "-I",
+                "-m",
+                "tool.disk.shred_worker",
+                info.identifier,
+                str(target.registry_entry_id),
+                info.raw_node,
+                str(info.total_size),
+                str(info.block_size),
+                "probe",
+            ]
+            if backend.run_privileged(probe) != 0:
+                print("No erase command was issued. Use --overwrite only if the slower host write is acceptable.")
+                failed = True
+                continue
+            print(
+                "\nSHRED: run the drive's ATA Enhanced Security Erase. The device controls the erase; "
+                "an interrupted run may leave its temporary ATA password active."
+            )
+            confirm_shred_target(info.identifier)
+            mode = "erase"
+        revalidate_erasable(target)
+        with backend.automount_inhibited(info.identifier, target.registry_entry_id):
+            backend.unmount_disk(info.device_node)
+            revalidate_unmounted(target)
+            if not backend.is_raw_device(info.raw_node):
+                raise SafetyError(f"raw device is unavailable: {info.raw_node}")
+            worker = [
+                sys.executable,
+                "-I",
+                "-m",
+                "tool.disk.shred_worker",
+                info.identifier,
+                str(target.registry_entry_id),
+                info.raw_node,
+                str(info.total_size),
+                str(info.block_size),
+                mode,
+            ]
+            status = backend.run_privileged(worker)
+        print("The disk is left unmounted.")
+        if status != 0:
+            print("The requested disk erase action did not finish successfully; do not trust this disk.", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
 def run(args: argparse.Namespace) -> int:
     commands: dict[str | None, Callable[[argparse.Namespace], int]] = {
         None: list_disks,
@@ -1062,5 +1146,6 @@ def run(args: argparse.Namespace) -> int:
         "scan": scan,
         "bench": bench,
         "qualify": qualify,
+        "shred": shred,
     }
     return commands[args.disk_command](args)

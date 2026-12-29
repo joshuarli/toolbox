@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     disk_parser = subparsers.add_parser(
         "disk", example="tool disk",
-        help="inspect, scan, benchmark or destructively qualify disks with fio",
+        help="inspect, scan, benchmark, qualify or shred disks",
     )
     disk.configure_parser(disk_parser)
 

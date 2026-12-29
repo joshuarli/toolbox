@@ -51,6 +51,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(cli.main(["disk", "qualify", "--seconds", "60", "--verify-only", "/dev/disk7"]), 7)
         args = run.call_args.args[0]
         self.assertEqual((args.disk_command, args.disk, args.seconds, args.verify_only), ("qualify", ["/dev/disk7"], 60, True))
+        self.assertEqual(cli.main(["disk", "shred", "/dev/sdg"]), 7)
+        args = run.call_args.args[0]
+        self.assertEqual((args.disk_command, args.disk, args.overwrite), ("shred", ["/dev/sdg"], False))
+        self.assertEqual(cli.main(["disk", "shred", "--overwrite", "/dev/sdg"]), 7)
+        self.assertTrue(run.call_args.args[0].overwrite)
+        self.assertEqual(cli.main(["disk", "shred", "--recover", "/dev/sdg"]), 7)
+        self.assertTrue(run.call_args.args[0].recover)
         self.assertEqual(cli.main(["disk", "scan"]), 7)
         self.assertEqual(run.call_args.args[0].disk, [])
 

@@ -16,7 +16,7 @@ uv run tool --help
 
 Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/disk.md).
 
-`uv run tool disk` lists disks; its `info`, `scan` and `bench` commands only read, while `tool disk qualify` erases the selected whole disk. `uv run tool movies prepare DIR` turns a directory of movies and matching `.srt` files into Apple-ready MP4s. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
+`uv run tool disk` lists disks; its `info`, `scan` and `bench` commands only read, while `tool disk qualify` and `tool disk shred` erase the selected whole disk. `shred` uses the drive's ATA Enhanced Security Erase when supported; `shred --overwrite` selects a slower zero pass with full read-back verification. `uv run tool movies prepare DIR` turns a directory of movies and matching `.srt` files into Apple-ready MP4s. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
 
 ## Configuration and data
 

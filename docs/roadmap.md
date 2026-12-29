@@ -6,13 +6,25 @@ The music commands and their curation campaign left this repository in `1d6ed2e`
 
 The verified Apple-native movie workflow is described in [movies-encoding.md](movies-encoding.md). Qualifying its initial fidelity thresholds and the 2× wall-time target across a representative library (grain, animation, darkness, fast motion, HDR, and previously compressed inputs) remains open.
 
-## Planned: disk commands on Linux, then SMART
+## Planned: self-contained disk health and recovery
 
-Add Linux support to `tool disk`, using `lsblk` JSON for identity and eligibility.
-Test it on loop devices, and on device-mapper error targets for bad sectors, which
-macOS disk images cannot simulate. Then add `smartctl` telemetry before and after
-qualification and firmware self-tests. SMART follows Linux because USB bridges on
-macOS rarely pass it through. `qualify` keeps refusing internal disks.
+`disk info` now reads ATA SMART pass/fail status through built-in Linux ATA
+pass-through. It does not yet report SMART attributes or logs, and it does not
+cover NVMe or bridges that block pass-through. Add protocol reads for supported
+ATA, SAT and NVMe devices, including attributes and logs where the bridge exposes
+them. Keep unsupported or hidden SMART data explicitly unavailable.
+
+Add a read-only partition and filesystem recovery scan that reports located
+signatures, candidate boundaries and coverage without modifying the disk. Include
+LUKS markers and ext-family backup superblocks, and distinguish a missing partition
+map from an empty disk. Do not make partition-table repair or file extraction part
+of a read-only scan.
+
+`disk shred` uses ATA Enhanced Security Erase on supported Linux ATA/SAT devices;
+`--overwrite` remains a slower host zero pass plus full read-back verification.
+Multi-pass and cryptographic erase modes are CLI stubs. Expand protocol-aware
+device sanitize support while keeping host-addressable overwrite distinct from
+purge-level sanitization, especially for flash media with remapped cells.
 
 ## Planned: XSH migration
 
