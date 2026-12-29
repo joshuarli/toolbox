@@ -17,7 +17,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.movie_quality",
         "tool.movies.generate_movie_library",
         "tool.movies.verified_movie",
-        "tool.movies.loudnorm",
         "tool.movies.prepare",
     )
     result = subprocess.run(
@@ -55,6 +54,8 @@ class CliTests(unittest.TestCase):
         run_movies.assert_called_with(["merge-srt", "movies"])
         self.assertEqual(cli.main(["movies", "mkvtomp4", "movie.mkv"]), 7)
         run_movies.assert_called_with(["mkvtomp4", "movie.mkv"])
+        self.assertEqual(cli.main(["movies", "loudnorm", "movie.mp4"]), 7)
+        run_movies.assert_called_with(["loudnorm", "movie.mp4"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -122,14 +123,14 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
             expected_examples.extend(f"  {example}" for example in disk_subcommand_examples)
         if command.prog == "tool movies encode":
             expected_examples.append("  tool movies mkvtomp4 movie.mkv")
-        if command.prog == "tool movies loudnorm":
+            expected_examples.append("  tool movies loudnorm movie.mp4")
             expected_examples.append("  tool movies scan .")
             expected_examples.append("  tool movies merge-srt movies")
     examples = result.stdout.split("Examples:\n", 1)[1].split("\n\n", 1)[0].splitlines()
     assert examples == expected_examples
     for command in commands:
         block = result.stdout.split(f"usage: {command.prog}", 1)[1].split("\n\nusage:", 1)[0]
-        parse_example = "tool movies loudnorm movie.mp4" if command.prog == "tool movies" else command.example
+        parse_example = "tool movies encode hq movie.mkv" if command.prog == "tool movies" else command.example
         parser.parse_args(shlex.split(parse_example)[1:])
         for action in command._actions:
             if not isinstance(action, (argparse._HelpAction, argparse._SubParsersAction)):
@@ -155,6 +156,10 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert mkv_page.returncode == 0, mkv_page.stderr
     frozen_mkv_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "mkvtomp4.txt").read_text()
     assert mkv_page.stdout == frozen_mkv_help
+    loudnorm_page = subprocess.run([executable, "movies", "loudnorm", "--help"], capture_output=True, text=True, check=False)
+    assert loudnorm_page.returncode == 0, loudnorm_page.stderr
+    frozen_loudnorm_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "loudnorm.txt").read_text()
+    assert loudnorm_page.stdout == frozen_loudnorm_help
     short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
     assert short.returncode == 0
     assert short.stdout == result.stdout

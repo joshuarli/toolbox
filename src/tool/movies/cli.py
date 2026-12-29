@@ -39,13 +39,6 @@ def cmd_verified(args: argparse.Namespace) -> None:
         raise SystemExit(str(error)) from error
 
 
-def cmd_loudnorm(args: argparse.Namespace) -> None:
-    from tool.movies import loudnorm
-
-    for file in args.file:
-        loudnorm.normalize(file)
-
-
 def cmd_library_generate(args: argparse.Namespace) -> None:
     from tool.movies import generate_movie_library
 
@@ -150,9 +143,6 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
 
     _add_encode_parser(sub)
 
-    p_loudnorm = sub.add_parser("loudnorm", example="tool movies loudnorm movie.mp4", help="normalize audio loudness to -16 LUFS")
-    p_loudnorm.add_argument("file", nargs="+", type=Path, help="files to normalize")
-    p_loudnorm.set_defaults(handler=cmd_loudnorm)
 
     p_library = sub.add_parser("generate-library", example="tool movies generate-library generate movies", help="generate or fetch static movie-library metadata")
     library_sub = p_library.add_subparsers(dest="library_cmd", required=True, parser_class=CommandParser)

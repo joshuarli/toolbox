@@ -45,7 +45,8 @@ pure map_get(m: Map[Str, Any], key: Str) -> Any {
   m.get(key) ?? null
 }
 
-pure trunc_float(value: Float) -> Int {
+## Truncates a float toward zero.
+export pure trunc_float(value: Float) -> Int {
   if value >= 0.0 {
     match value.floor() {
       Ok(n) => n,

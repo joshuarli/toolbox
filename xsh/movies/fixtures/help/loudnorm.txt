@@ -1,0 +1,9 @@
+usage: tool movies loudnorm [-h] file [file ...]
+
+positional arguments:
+  file        files to normalize
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies loudnorm movie.mp4 Full reference: tool --help.

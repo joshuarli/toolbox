@@ -18,3 +18,9 @@ export const HELP_MKVTOMP4: Str = "usage: tool movies mkvtomp4 [-h] [--apply] [-
 
 ## Usage block for mkvtomp4 errors.
 export const USAGE_MKVTOMP4: Str = "usage: tool movies mkvtomp4 [-h] [--apply] [--dest DEST] file [file ...]"
+
+## Full loudnorm help output.
+export const HELP_LOUDNORM: Str = "usage: tool movies loudnorm [-h] file [file ...]\n\npositional arguments:\n  file        files to normalize\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies loudnorm movie.mp4 Full reference: tool --help.\n"
+
+## Usage block for loudnorm errors.
+export const USAGE_LOUDNORM: Str = "usage: tool movies loudnorm [-h] file [file ...]"

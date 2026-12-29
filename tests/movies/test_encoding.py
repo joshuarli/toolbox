@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from tool.movies import encode, loudnorm, probe
+from tool.movies import encode, probe
 
 from .conftest import FIXTURE_DIR, ffmpeg_names
 
@@ -784,16 +784,6 @@ class EncodingTests(unittest.TestCase):
         assert probe.target_audio_bitrate(8) == "448k"
         assert probe.target_audio_bitrate(2, 128) == "128k"
         assert probe.target_audio_bitrate(2, 32) == "256k"
-
-    def test_loudnorm_command_uses_estimated_source_audio_bitrate(self) -> None:
-        path = two_audio_fixture()
-        info = probe.with_estimated_bitrates(path, probe.ffprobe(path))
-        audio = info.audio_streams[0]
-        expected = probe.target_audio_bitrate(audio.channels, round(audio.bit_rate / 1000))
-
-        cmd = loudnorm.build_cmd(path, path.with_name("out.mkv"), probe.ffprobe(path), 1.25)
-
-        assert cmd[cmd.index("-b:a:0") + 1] == expected
 
     @pytest.mark.skipif("lavfi" not in ffmpeg_names("-devices") or "libopus" not in ffmpeg_names("-encoders"), reason="lavfi input device and libopus encoder required")
     def test_audio_bitrate_estimate_uses_full_stream_when_head_is_silence(self) -> None:

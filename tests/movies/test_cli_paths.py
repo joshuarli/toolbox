@@ -38,7 +38,6 @@ def test_cli_help_registers_expected_subcommands():
         "inspect",
         "compare",
         "encode",
-        "loudnorm",
         "scan",
         "generate-library",
     ):
@@ -63,6 +62,16 @@ def test_cli_help_registers_expected_subcommands():
     )
     assert mkv_page.returncode == 0
     assert mkv_page.stdout.startswith("usage: tool movies mkvtomp4")
+
+    loudnorm_page = subprocess.run(
+        [sys.executable, "-m", "tool", "movies", "loudnorm", "--help"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert loudnorm_page.returncode == 0
+    assert loudnorm_page.stdout.startswith("usage: tool movies loudnorm")
 
 
 def test_no_module_level_cli_duplicates():

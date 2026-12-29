@@ -3,6 +3,7 @@
 ##! under Python.
 
 use helptexts
+use loudnorm
 use merge
 use mkv
 use scan
@@ -125,6 +126,37 @@ if argv[0] == "scan" {
           exit code
         }
       }
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  }
+  exit 0
+} else if argv[0] == "loudnorm" {
+  var files: List[Str] = []
+  var i = 1
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      print_help(helptexts.HELP_LOUDNORM)
+      exit 0
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      fail_usage(helptexts.USAGE_LOUDNORM, "tool movies loudnorm", f"unrecognized arguments: {token}")
+    } else {
+      files += [token]
+    }
+    i += 1
+  }
+  if files.is_empty() {
+    fail_usage(helptexts.USAGE_LOUDNORM, "tool movies loudnorm", "the following arguments are required: file")
+  }
+  for file in files {
+    match loudnorm.normalize(Path(file)) {
+      Ok(_) => {}
       Err(message) => {
         eprint $message
         exit 1

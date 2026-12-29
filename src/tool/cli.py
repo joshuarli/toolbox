@@ -122,6 +122,8 @@ def _movies_help_const_for(rest: list[str]) -> str | None:
             return "HELP_MERGE_SRT"
         if rest[0] == "mkvtomp4":
             return "HELP_MKVTOMP4"
+        if rest[0] == "loudnorm":
+            return "HELP_LOUDNORM"
     return None
 
 
@@ -180,7 +182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_disk(["--help-top"])
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
-    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt", "mkvtomp4"}:
+    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt", "mkvtomp4", "loudnorm"}:
         return _run_movies(argv_list[1:])
     parser = build_parser()
     args = parser.parse_args(argv_list)
