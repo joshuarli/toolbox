@@ -34,8 +34,8 @@ proc print_help(text: Str) {
   let _ = io.write_stdout(text)
 }
 
-proc platform_kind() -> Str {
-  var kind = ""
+proc platform_kind() -> Platform {
+  var kind = Linux
   match system.uname() {
     Ok(u) => {
       if u.sysname == "Darwin" {
@@ -55,9 +55,9 @@ proc platform_kind() -> Str {
             fail_with(f"could not parse macOS version '{trimmed}'; tool requires macOS 26+")
           }
         }
-        kind = "macos"
+        kind = Macos
       } else if u.sysname == "Linux" {
-        kind = "linux"
+        kind = Linux
       } else {
         fail_with(f"tool disk requires macOS 26+ or Linux; found {u.sysname}")
       }
@@ -69,24 +69,24 @@ proc platform_kind() -> Str {
   kind
 }
 
-pure help_for(command: Str) -> Str {
+pure help_for(command: DiskCommand) -> Str {
   match command {
-    "info" => helptexts.HELP_INFO,
-    "scan" => helptexts.HELP_SCAN,
-    "bench" => helptexts.HELP_BENCH,
-    "qualify" => helptexts.HELP_QUALIFY,
-    "shred" => helptexts.HELP_SHRED,
+    Info => helptexts.HELP_INFO,
+    Scan => helptexts.HELP_SCAN,
+    Bench => helptexts.HELP_BENCH,
+    Qualify => helptexts.HELP_QUALIFY,
+    Shred => helptexts.HELP_SHRED,
     else => helptexts.HELP_DISK,
   }
 }
 
-pure usage_for(command: Str) -> Str {
+pure usage_for(command: DiskCommand) -> Str {
   match command {
-    "info" => helptexts.USAGE_INFO,
-    "scan" => helptexts.USAGE_SCAN,
-    "bench" => helptexts.USAGE_BENCH,
-    "qualify" => helptexts.USAGE_QUALIFY,
-    "shred" => helptexts.USAGE_SHRED,
+    Info => helptexts.USAGE_INFO,
+    Scan => helptexts.USAGE_SCAN,
+    Bench => helptexts.USAGE_BENCH,
+    Qualify => helptexts.USAGE_QUALIFY,
+    Shred => helptexts.USAGE_SHRED,
     else => helptexts.USAGE_DISK,
   }
 }
@@ -94,9 +94,40 @@ pure usage_for(command: Str) -> Str {
 ## One accepted long flag: its canonical spelling and value arity.
 export type FlagSpec = {long: Str, takes_value: Bool}
 
+## Disk subcommands as a closed set.
+export enum DiskCommand: Str {
+  List = "list",
+  Info = "info",
+  Scan = "scan",
+  Bench = "bench",
+  Qualify = "qualify",
+  Shred = "shred",
+}
+
+## Host platforms as a closed set; modules take the wire spelling.
+export enum Platform: Str { Macos = "macos", Linux = "linux" }
+
+pure command_wire(command: DiskCommand) -> Str {
+  match command {
+    List => "list",
+    Info => "info",
+    Scan => "scan",
+    Bench => "bench",
+    Qualify => "qualify",
+    Shred => "shred",
+  }
+}
+
+pure platform_wire(platform: Platform) -> Str {
+  match platform {
+    Macos => "macos",
+    Linux => "linux",
+  }
+}
+
 ## Fully parsed disk command line.
 export type Parsed = {
-  command: Str,
+  command: DiskCommand,
   disks: List[Str],
   seconds: Int,
   report_path: Path?,
@@ -134,24 +165,24 @@ pure spec_takes_value(long: Str, specs: List[FlagSpec]) -> Bool {
   false
 }
 
-proc parse_args(command: Str, tokens: List[Str]) -> Parsed {
+proc parse_args(command: DiskCommand, tokens: List[Str]) -> Parsed {
   var specs: List[FlagSpec] = []
-  if command == "scan" {
+  if command == Scan {
     specs = [FlagSpec(long: "unmount", takes_value: false), FlagSpec(long: "report", takes_value: true)]
-  } else if command == "bench" {
+  } else if command == Bench {
     specs = [
       FlagSpec(long: "seconds", takes_value: true),
       FlagSpec(long: "unmount", takes_value: false),
       FlagSpec(long: "report", takes_value: true),
     ]
-  } else if command == "qualify" {
+  } else if command == Qualify {
     specs = [
       FlagSpec(long: "seconds", takes_value: true),
       FlagSpec(long: "report", takes_value: true),
       FlagSpec(long: "verify-only", takes_value: false),
       FlagSpec(long: "sampled", takes_value: false),
     ]
-  } else if command == "shred" {
+  } else if command == Shred {
     specs = [
       FlagSpec(long: "naive", takes_value: false),
       FlagSpec(long: "ata", takes_value: false),
@@ -162,7 +193,7 @@ proc parse_args(command: Str, tokens: List[Str]) -> Parsed {
     ]
   }
   let usage = usage_for(command)
-  let prog = f"tool disk {command}"
+  let prog = f"tool disk {command_wire(command)}"
   var disks: List[Str] = []
   var seconds = 30
   var report_path: Path? = null
@@ -241,7 +272,7 @@ proc parse_args(command: Str, tokens: List[Str]) -> Parsed {
         verify_only = true
       } else if long == "sampled" {
         sampled = true
-      } else if command == "shred" {
+      } else if command == Shred {
         if seen_mode != null and seen_mode != long {
           fail_usage(usage, prog, f"argument --{long}: not allowed with argument --{seen_mode}")
         }
@@ -683,7 +714,7 @@ proc run_info(kind: Str, parsed: Parsed) {
 }
 
 proc run_read_only(kind: Str, parsed: Parsed) {
-  if parsed.command == "bench" and parsed.seconds <= 0 {
+  if parsed.command == Bench and parsed.seconds <= 0 {
     fail_with("--seconds must be > 0")
   }
   match backend.validate_privileges(kind) {
@@ -710,6 +741,9 @@ proc run_read_only(kind: Str, parsed: Parsed) {
       }
     }
   }
+  defer {
+    cleanup_partial_dir(workdir)
+  }
   var partials: List[Path] = []
   var any_failed = false
   for target in targets {
@@ -732,10 +766,13 @@ proc run_read_only(kind: Str, parsed: Parsed) {
         }
       }
     }
+    defer {
+      release_marker(marker)
+    }
     let partial = partial_for(workdir, target.info.identifier)
     let extras = [if parsed.unmount { "1" } else { "0" }, partial, f"{parsed.seconds}"]
     var code = 0
-    match spawn_worker(kind, parsed.command, target, extras) {
+    match spawn_worker(kind, command_wire(parsed.command), target, extras) {
       Ok(c) => {
         code = c
       }
@@ -763,7 +800,7 @@ proc run_read_only(kind: Str, parsed: Parsed) {
   }
   if parsed.report_path != null {
     let report_path = parsed.report_path
-    match report.write_final_report(report_path, parsed.command, kind, partials) {
+    match report.write_final_report(report_path, command_wire(parsed.command), kind, partials) {
       Ok(_) => {}
       Err(e) => {
         cleanup_partial_dir(workdir)
@@ -806,6 +843,9 @@ proc run_qualify(kind: Str, parsed: Parsed) {
       }
     }
   }
+  defer {
+    cleanup_partial_dir(workdir)
+  }
   var partials: List[Path] = []
   var any_failed = false
   for target in targets {
@@ -839,6 +879,9 @@ proc run_qualify(kind: Str, parsed: Parsed) {
       }
     }
     let marker = inhibit_marker(kind, target)
+    defer {
+      release_marker(marker)
+    }
     match backend.unmount_disk(kind, target.info.device_node) {
       Ok(_) => {}
       Err(e) => {
@@ -999,6 +1042,9 @@ proc run_shred(kind: Str, parsed: Parsed) {
       }
     }
     let marker = inhibit_marker(kind, target)
+    defer {
+      release_marker(marker)
+    }
     match backend.unmount_disk(kind, target.info.device_node) {
       Ok(_) => {}
       Err(e) => {
@@ -1285,6 +1331,9 @@ proc worker_main(rest: List[Str]) {
     }
     Ok(h) => {
       let raw_path = fp"{raw}"
+      defer {
+        let _ = diskio.close(h)
+      }
       if mode == "scan" or mode == "bench" {
         let unmount = rest.len() > 7 and rest[7] == "1"
         let partial = if rest.len() > 8 { rest[8] } else { "none" }
@@ -1307,6 +1356,9 @@ proc worker_main(rest: List[Str]) {
           workloads.read_benchmarks(seconds)
         }
         let keepid = start_keep_awake(kind)
+        defer {
+          stop_keep_awake(keepid)
+        }
         var records: List[report.TestRecord] = []
         records = run_bench_workloads(kind, target, h, suite, level, true, records)
         stop_keep_awake(keepid)
@@ -1350,6 +1402,9 @@ proc worker_main(rest: List[Str]) {
           "full-integrity"
         }
         let keepid = start_keep_awake(kind)
+        defer {
+          stop_keep_awake(keepid)
+        }
         var records: List[report.TestRecord] = []
         var failed_early = false
         if !verify_only {
@@ -1626,35 +1681,52 @@ proc run_fixture(all: List[Str], fixture_index: Int) {
   exit 0
 }
 
+on SIGHUP [process] {
+  exit 129
+}
+
 on SIGINT [process] {
   exit 130
 }
 
-if !args.is_empty() and args[0] == "--run-worker" {
-  worker_main(args[1..])
+on SIGQUIT [process] {
+  exit 131
+}
+
+on SIGTERM [process] {
+  exit 143
+}
+
+var dispatch_args = args
+if !dispatch_args.is_empty() and dispatch_args[0] == "--" {
+  dispatch_args = dispatch_args[1..]
+}
+
+if !dispatch_args.is_empty() and dispatch_args[0] == "--run-worker" {
+  worker_main(dispatch_args[1..])
   exit 2
 }
 
 var fixture_index = -1
-for index in range(args.len()) {
-  if args[index] == "--fixture" {
+for index in range(dispatch_args.len()) {
+  if dispatch_args[index] == "--fixture" {
     fixture_index = index
   }
 }
 if fixture_index >= 0 {
-  run_fixture(args, fixture_index)
+  run_fixture(dispatch_args, fixture_index)
 }
 
-var command = "list"
+var command = List
 var tokens: List[Str] = []
-if args.is_empty() {
-  command = "list"
-} else if args[0] == "-h" or args[0] == "--help" {
+if dispatch_args.is_empty() {
+  command = List
+} else if dispatch_args[0] == "-h" or dispatch_args[0] == "--help" {
   print_help(helptexts.HELP_DISK)
   exit 0
-} else if args[0].starts_with("-") {
+} else if dispatch_args[0].starts_with("-") {
   var unknowns: List[Str] = []
-  for token in args {
+  for token in dispatch_args {
     if token.starts_with("-") and token != "--" {
       unknowns += [token.split("=")[0]]
     } else {
@@ -1662,22 +1734,34 @@ if args.is_empty() {
     }
   }
   fail_top_unknowns(unknowns)
-} else if args[0] == "info" or args[0] == "scan" or args[0] == "bench" or args[0] == "qualify" or args[0] == "shred" {
-  command = args[0]
-  tokens = args[1..]
+} else if dispatch_args[0] == "info" {
+  command = Info
+  tokens = dispatch_args[1..]
+} else if dispatch_args[0] == "scan" {
+  command = Scan
+  tokens = dispatch_args[1..]
+} else if dispatch_args[0] == "bench" {
+  command = Bench
+  tokens = dispatch_args[1..]
+} else if dispatch_args[0] == "qualify" {
+  command = Qualify
+  tokens = dispatch_args[1..]
+} else if dispatch_args[0] == "shred" {
+  command = Shred
+  tokens = dispatch_args[1..]
 } else {
-  fail_usage(helptexts.USAGE_DISK, "tool disk", f"argument disk_command: invalid choice: '{args[0]}' (choose from 'info', 'scan', 'bench', 'qualify', 'shred')")
+  fail_usage(helptexts.USAGE_DISK, "tool disk", f"argument disk_command: invalid choice: '{dispatch_args[0]}' (choose from 'info', 'scan', 'bench', 'qualify', 'shred')")
 }
 
 let parsed = parse_args(command, tokens)
-let kind = platform_kind()
-if command == "list" {
+let kind = platform_wire(platform_kind())
+if command == List {
   run_list(kind)
-} else if command == "info" {
+} else if command == Info {
   run_info(kind, parsed)
-} else if command == "scan" or command == "bench" {
+} else if command == Scan or command == Bench {
   run_read_only(kind, parsed)
-} else if command == "qualify" {
+} else if command == Qualify {
   run_qualify(kind, parsed)
 } else {
   run_shred(kind, parsed)

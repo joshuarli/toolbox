@@ -33,6 +33,27 @@ def check_entry_cases(manifest: dict[str, object], xsh: str) -> list[str]:
     return failures
 
 
+def check_parse_cases(manifest: dict[str, object], xsh: str) -> list[str]:
+    failures: list[str] = []
+    entry = ROOT / "xsh" / "disk" / "disk.xsh"
+    for case in manifest.get("parse_cases", []):  # type: ignore[union-attr]
+        name = str(case["name"])
+        argv = [xsh, str(entry), "--", *case["args"]]  # type: ignore[arg-type]
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        problems = []
+        if proc.stdout != case["expected_stdout"]:
+            problems.append(f"stdout mismatch:\nexpected={case['expected_stdout']!r}\nactual={proc.stdout!r}")
+        if proc.stderr != case["expected_stderr"]:
+            problems.append(f"stderr mismatch:\nexpected={case['expected_stderr']!r}\nactual={proc.stderr!r}")
+        if proc.returncode != case["expected_exit"]:
+            problems.append(f"exit mismatch: expected={case['expected_exit']} actual={proc.returncode}")
+        if problems:
+            failures.append(f"{name}: " + "; ".join(problems))
+        else:
+            print(f"PASS {name}")
+    return failures
+
+
 def check_help_cases(manifest: dict[str, object]) -> list[str]:
     failures: list[str] = []
     files = manifest["help_case"]["files"]  # type: ignore[index]
@@ -66,6 +87,7 @@ def main() -> int:
         failures.append("no xsh runtime: set XSH or run via make disk-contract")
     else:
         failures += check_entry_cases(manifest, xsh)
+        failures += check_parse_cases(manifest, xsh)
     failures += check_help_cases(manifest)
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)

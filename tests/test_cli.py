@@ -57,11 +57,13 @@ class CliTests(unittest.TestCase):
             self.assertEqual(cli.main(["disk", "scan", "disk7"]), 2)
         self.assertIn("ERROR", stderr.getvalue())
 
-    @patch("tool.cli._run_disk", side_effect=KeyboardInterrupt)
-    def test_keyboard_interrupt_returns_130(self, _run_disk_mock) -> None:
+    @patch.dict("os.environ", {"TOOL_XSH": "/nonexistent-xsh-runtime"})
+    @patch("tool.cli.subprocess.run", side_effect=KeyboardInterrupt)
+    def test_keyboard_interrupt_returns_130(self, _run_mock) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             self.assertEqual(cli.main(["disk", "scan", "disk7"]), 130)
+        self.assertIn("Interrupted.", stderr.getvalue())
 
 
 if __name__ == "__main__":
