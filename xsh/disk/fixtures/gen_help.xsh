@@ -23,7 +23,13 @@ cli main() {
     ]
   }
   let disk_usage = disk.split("\n\n")[0]
-  let top = (fixtures / "tool.txt").read_text()?.split("\n\n")[0]
+  let top_text = (fixtures / "tool.txt").read_text()?
+  let top = top_text.split("\n\n")[0]
+  lines += [
+    "## Full top-level help output.",
+    f"export const HELP_TOP: Str = {json.encode(top_text)?}",
+    "",
+  ]
   lines += [
     "## Usage block for disk-level errors.",
     f"export const USAGE_DISK: Str = {json.encode(disk_usage)?}",

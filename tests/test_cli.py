@@ -102,8 +102,20 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert result.stdout.endswith(footer + "\n")
     assert result.stdout.count(footer) == 1
     assert result.stdout.count("Examples:") == 1
+    disk_subcommand_examples = [
+        "tool disk info disk4",
+        "tool disk scan disk4",
+        "tool disk bench --seconds 10 disk4",
+        "tool disk qualify --verify-only disk4",
+        "tool disk shred sdg",
+    ]
+    expected_examples = []
+    for command in commands:
+        expected_examples.append(f"  {command.example}")
+        if command.prog == "tool disk":
+            expected_examples.extend(f"  {example}" for example in disk_subcommand_examples)
     examples = result.stdout.split("Examples:\n", 1)[1].split("\n\n", 1)[0].splitlines()
-    assert examples == [f"  {command.example}" for command in commands]
+    assert examples == expected_examples
     for command in commands:
         block = result.stdout.split(f"usage: {command.prog}", 1)[1].split("\n\nusage:", 1)[0]
         parser.parse_args(shlex.split(command.example)[1:])

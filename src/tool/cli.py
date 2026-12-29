@@ -14,113 +14,6 @@ from pathlib import Path
 from tool.help import CommandParser
 from tool.movies import cli as movies_cli
 
-_DISK_INTERRUPT = (
-    "Ctrl-C stops after the current I/O operation, writes no report and exits 130; "
-    "a second Ctrl-C exits without waiting."
-)
-
-
-def configure_disk_parser(parser: argparse.ArgumentParser) -> None:
-    parser.description = "List physical disks, or inspect, scan, benchmark, qualify or shred one."
-    commands = parser.add_subparsers(dest="disk_command")
-
-    info = commands.add_parser(
-        "info", example="tool disk info disk4", help="show identity, geometry, transport and SMART status"
-    )
-    scan = commands.add_parser(
-        "scan", example="tool disk scan disk4", help="read every byte without writing and report I/O errors"
-    )
-    bench = commands.add_parser(
-        "bench", example="tool disk bench --seconds 10 disk4", help="run read-only performance workloads"
-    )
-    qualify = commands.add_parser(
-        "qualify",
-        example="tool disk qualify --verify-only disk4",
-        help="ERASE a removable or external disk: benchmark, write and verify its full capacity",
-    )
-    shred = commands.add_parser(
-        "shred",
-        example="tool disk shred sdg",
-        help="scramble disk metadata by default (data remains recoverable)",
-    )
-    info.description = "Show identity, geometry, transport and SMART status without writing."
-    scan.description = f"Read every byte without writing and report I/O errors. {_DISK_INTERRUPT}"
-    bench.description = f"Run read-only performance workloads. {_DISK_INTERRUPT}"
-    qualify.description = (
-        "ERASE a removable or external disk: benchmark, write and verify its full capacity. "
-        f"{_DISK_INTERRUPT} An interrupted run leaves the disk partly overwritten and unmounted."
-    )
-    shred.description = (
-        "Naive mode destroys partition maps and scatters random writes. Data remains recoverable. "
-        "Use --overwrite for a slower host zero pass and complete read-back. An interrupted device erase "
-        "may leave ATA Security enabled; --recover clears only toolbox's temporary password. "
-        f"{_DISK_INTERRUPT}"
-    )
-    for command in (info, scan, bench, qualify, shred):
-        command.add_argument(
-            "disk",
-            nargs="*",
-            default=[],
-            help="whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for multiple disks (omit for interactive picker)",
-        )
-    erase_mode = shred.add_mutually_exclusive_group()
-    erase_mode.add_argument(
-        "--naive", action="store_true", help="scramble disk and partition edges plus scattered regions (default)"
-    )
-    erase_mode.add_argument(
-        "--ata", action="store_true", help="request ATA Enhanced Security Erase on a supported drive"
-    )
-    erase_mode.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="use one host zero pass and full read-back verification (slow; remapped flash cells are not covered)",
-    )
-    erase_mode.add_argument(
-        "--multi-pass",
-        action="store_true",
-        help="reserved for a future multi-pass erase mode; currently refuses without changing the disk",
-    )
-    erase_mode.add_argument(
-        "--crypto-erase",
-        action="store_true",
-        help="reserved for a future cryptographic erase mode; currently refuses without changing the disk",
-    )
-    erase_mode.add_argument(
-        "--recover",
-        action="store_true",
-        help="clear toolbox's temporary ATA password after an interrupted device erase",
-    )
-    for command in (bench, qualify):
-        command.add_argument(
-            "--seconds",
-            type=int,
-            default=30,
-            help="seconds per performance workload (default: 30)",
-        )
-    for command in (scan, bench):
-        command.add_argument(
-            "--unmount",
-            action="store_true",
-            help="unmount the disk before running and leave it unmounted (cleanest results; qualify always unmounts)",
-        )
-    for command in (scan, bench, qualify):
-        command.add_argument(
-            "--report",
-            type=Path,
-            default=None,
-            help="write a JSON report to this new file (default: no report)",
-        )
-    qualify.add_argument(
-        "--verify-only",
-        action="store_true",
-        help="verify data written by a previous qualification without rewriting it",
-    )
-    qualify.add_argument(
-        "--sampled",
-        action="store_true",
-        help="write and verify sampled regions (~2%% of capacity) instead of the full disk; much faster on large disks, not a full erase",
-    )
-
 
 def _disk_entry() -> Path:
     override = os.environ.get("TOOL_DISK_ENTRY")
@@ -193,6 +86,8 @@ def _acquire_runtime(entry: Path) -> Path:
 
 
 def _help_const_for(rest: list[str]) -> str | None:
+    if rest == ["--help-top"]:
+        return "HELP_TOP"
     if rest in (["-h"], ["--help"]):
         return "HELP_DISK"
     if len(rest) == 2 and rest[1] in {"-h", "--help"} and rest[0] in {"info", "scan", "bench", "qualify", "shred"}:
@@ -240,12 +135,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    disk_parser = subparsers.add_parser(
+    subparsers.add_parser(
         "disk", example="tool disk",
         help="inspect, scan, benchmark, qualify or shred disks",
     )
-    configure_disk_parser(disk_parser)
-
     movies_parser = subparsers.add_parser(
         "movies", example="tool movies scan .",
         help="encode, audit, and remux local video files",
@@ -256,12 +149,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     argv_list = list(sys.argv[1:] if argv is None else argv)
+    if not argv_list or argv_list in (["-h"], ["--help"]):
+        return _run_disk(["--help-top"])
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
     parser = build_parser()
-    if not argv_list:
-        parser.print_help()
-        return 0
     args = parser.parse_args(argv_list)
     handler = args.handler
     try:

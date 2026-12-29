@@ -1702,6 +1702,11 @@ if !dispatch_args.is_empty() and dispatch_args[0] == "--" {
   dispatch_args = dispatch_args[1..]
 }
 
+if dispatch_args.len() == 1 and dispatch_args[0] == "--help-top" {
+  print_help(helptexts.HELP_TOP)
+  exit 0
+}
+
 if !dispatch_args.is_empty() and dispatch_args[0] == "--run-worker" {
   worker_main(dispatch_args[1..])
   exit 2
