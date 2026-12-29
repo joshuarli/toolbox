@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-51 · P3 · route top-level help through the XSH entry
-
-- **Area:** python-exit
-- **Where:** src/tool/cli.py, src/tool/help.py
-- **Problem:** tool --help still needs the argparse disk registration in cli.py solely to render the disk sections; three CLI schemas exist (argparse, entry FlagSpec, frozen helptexts).
-- **Recommendation:** Serve bare/-h/--help for tool and tool disk from frozen help texts in the XSH entry (HELP_TOP), delete configure_disk_parser and help.py, keep movies argparse registration until movies port.
-- **Acceptance:** tool --help/-h/bare byte-identical to frozen tool.txt via the XSH entry; disk argparse registration gone from cli.py (disk stub retained for usage-shape parity); src/tool/help.py retired with the movies slices that still render through it; make disk-contract and test_cli pass.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-52 · P3 · port movies ffprobe parsing to XSH
 
 - **Area:** python-exit
@@ -33,7 +23,6 @@ Next: 62
 - **Acceptance:** Native probe tests pass against recorded ffprobe fixtures; records match Python dataclass fields.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** TOOL-51
 
 ### TOOL-53 · P3 · port movies scan-encodes to XSH
 
@@ -55,7 +44,6 @@ Next: 62
 - **Acceptance:** Native merge-srt tests pass; golden outputs match Python fixtures.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-51
 
 ### TOOL-55 · P3 · port movies crop detection to XSH
 
@@ -77,7 +65,6 @@ Next: 62
 - **Acceptance:** Native tests pass; output messages match Python contract fixtures.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-51
 
 ### TOOL-57 · P3 · port movies loudnorm to XSH
 
@@ -99,7 +86,6 @@ Next: 62
 - **Acceptance:** Native tests pass; generated HTML matches Python golden output.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-51
 
 ### TOOL-59 · P3 · port movies prepare to XSH
 
