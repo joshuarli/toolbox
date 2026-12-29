@@ -132,12 +132,14 @@ pure round_half_up(value: Float) -> Int {
   }
 }
 
+## First-stream AAC encoder selected for the host running FFmpeg.
+export enum AacEncoder { AudioToolbox, Native }
+
 ## Builds the pass-2 ffmpeg command for one file.
-export proc build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain: Float, sysname: Str) -> Result[List[Str], Str] {
-  let encoder = match sysname {
-    "Darwin" => "aac_at"
-    "Linux" => "aac"
-    else => { return Err(f"unsupported loudnorm host: {sysname}") }
+export proc build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain: Float, codec: AacEncoder) -> Result[List[Str], Str] {
+  let encoder = match codec {
+    AudioToolbox => "aac_at"
+    Native => "aac"
   }
   let estimated = match probe.with_estimated_bitrates(src, info) {
     Ok(value) => value,
@@ -420,7 +422,12 @@ export proc normalize(src: Path) -> Result[Int, Str] {
     Ok(value) => value,
     Err(e) => { return Err(f"Error: {e.message}") },
   }
-  let argv = match build_cmd(src, staged, info, gain, host.sysname) {
+  let codec = match host.sysname {
+    "Darwin" => AudioToolbox
+    "Linux" => Native
+    else => { return Err(f"unsupported loudnorm host: {host.sysname}") }
+  }
+  let argv = match build_cmd(src, staged, info, gain, codec) {
     Ok(value) => value,
     Err(e) => {
       return Err(f"Error: {e}")

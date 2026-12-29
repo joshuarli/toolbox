@@ -2,15 +2,15 @@
 enum Gate { Contract, Safety, Io, Workloads, Integrity, Shred, Movies, Bench, Lint }
 
 cli main(name: Str) {
-  if name == "clean" {
-    let dist = p"./dist"
-    guard !dist.is_symlink() and (!dist.exists() or dist.is_dir()?) else {
-      fail "make clean: ./dist must be a local build directory"
-    }
-    run rm -rf -- ./dist
-    return Ok(())
-  }
   let gate = match name {
+    "clean" => {
+      let dist = p"./dist"
+      guard !dist.is_symlink() and (!dist.exists() or dist.is_dir()?) else {
+        fail "make clean: ./dist must be a local build directory"
+      }
+      run rm -rf -- ./dist
+      return Ok(())
+    }
     "lint" => Lint
     "movies-check" => Movies
     "bench-check" => Bench
@@ -20,7 +20,7 @@ cli main(name: Str) {
     "disk-workloads" => Workloads
     "disk-integrity" => Integrity
     "disk-shred" => Shred
-    else => { fail "unknown disk check" }
+    else => { fail "unknown repository task" }
   }
   let temp = fs.cwd()? / ".work/tmp"
   let work = temp / name

@@ -68,14 +68,14 @@ test test_measure_gain_reads_tone_fixture {
 
 test test_build_cmd_volume_filter {
   let info = info_of("""{"streams": [{"index": 0, "codec_type": "video", "codec_name": "hevc"}, {"index": 1, "codec_type": "audio", "codec_name": "aac", "channels": 2, "bit_rate": "128000"}], "format": {"duration": "5.0"}}""")?
-  match loudnorm.build_cmd(p"quiet.mka", p"out.mka", info, 45.05, "Linux") {
+  match loudnorm.build_cmd(p"quiet.mka", p"out.mka", info, 45.05, .Native) {
     Ok(argv) => {
       assert "aac" in argv
       assert !("aac_at" in argv)
     },
     Err(_) => { assert false },
   }
-  match loudnorm.build_cmd(p"quiet.mka", p"out.mka", info, 45.05, "Darwin") {
+  match loudnorm.build_cmd(p"quiet.mka", p"out.mka", info, 45.05, .AudioToolbox) {
     Ok(argv) => {
       assert "volume=45.05dB" in argv
       assert "-c:a:0" in argv
