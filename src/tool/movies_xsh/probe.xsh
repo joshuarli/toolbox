@@ -794,7 +794,7 @@ proc packet_bitrate(path: Path, audio_ordinal: Int, read_interval: Str?, timeout
 
 ## Estimates audio bitrate from packet sizes when metadata omits it.
 export proc probe_audio_br(path: Path, audio_ordinal: Int, sample_secs: Int) -> Result[Int?, Str] {
-  let sampled = packet_bitrate(path, audio_ordinal, f"+{sample_secs}", 15)?
+  let sampled = packet_bitrate(path, audio_ordinal, f"%+{sample_secs}", 15)?
   let sampled_value = sampled
   if sampled_value == null {
     return Ok(null)

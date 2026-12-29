@@ -1,0 +1,9 @@
+usage: tool movies scan [-h] [paths ...]
+
+positional arguments:
+  paths       files or directories to scan
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies scan . Full reference: tool --help.

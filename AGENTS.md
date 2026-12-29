@@ -21,6 +21,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
   - `movies prepare` (SRT matching and embedding, shrink-or-copy decision, reruns): `tests/movies/test_prepare.py`.
   - Verified movie optimization, preservation, and idempotence: `tests/movies/test_verified_movie.py`; legacy `encode`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
+  - `movies scan` and the shared probe library: native XSH suites under `xsh/movies/tests/`, run by `make movies-check`. The Python `tool movies scan` path is a thin shim in `src/tool/cli.py` dispatching to the XSH entry in `src/tool/movies_xsh/`; `tests/test_cli.py` covers that dispatch.
   - CLI startup benchmark: `bench/bench.xsh` + `bench/cli_startup.xsh` (paired interleaved runs with completed-work checks; `make bench-check` runs its native tests). Encode work itself is bounded by FFmpeg and remote APIs, not by toolbox code.
 - No vendored trees.
 
@@ -38,4 +39,4 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - Disk inspection and qualification: [docs/disk.md](docs/disk.md)
 - Movie commands: [docs/movies.md](docs/movies.md)
 - Encoding, remux, and loudness: [docs/movies-encoding.md](docs/movies-encoding.md)
-- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds design and acceptance contracts. The active disk-first XSH campaign uses [TODO.md](TODO.md), TOOL-42–48; TOOL-41 is the independent physical-media gate.
+- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds design and acceptance contracts. The XSH port campaign uses [TODO.md](TODO.md), TOOL-42–61; TOOL-41 is the independent physical-media gate.

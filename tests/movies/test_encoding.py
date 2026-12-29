@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from tool.movies import encode, loudnorm, probe, scan_encodes
+from tool.movies import encode, loudnorm, probe
 
 from .conftest import FIXTURE_DIR, ffmpeg_names
 
@@ -759,16 +759,6 @@ class EncodingTests(unittest.TestCase):
         assert video_info["bpp"] > 0.07
         assert score == 95
         assert any(r.startswith("healthy BPP") for r in reasons)
-
-    def test_quality_score_coloring_matches_skip_policy(self) -> None:
-        assert scan_encodes.RED in scan_encodes.color_quality_score(71)
-        assert scan_encodes.YELLOW in scan_encodes.color_quality_score(72)
-        assert scan_encodes.GREEN in scan_encodes.color_quality_score(80)
-
-    def test_scan_collects_explicit_video_files(self) -> None:
-        src = sdr_fixture()
-
-        assert scan_encodes.collect_files([src]) == [src]
 
     @needs_videotoolbox
     def test_untagged_sd_defaults_to_smpte170m(self) -> None:

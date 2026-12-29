@@ -21,7 +21,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.merge_srt",
         "tool.movies.mkvtomp4",
         "tool.movies.prepare",
-        "tool.movies.scan_encodes",
     )
     result = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "tool", "--help"],
@@ -49,6 +48,11 @@ class CliTests(unittest.TestCase):
         run_disk.assert_called_with(["shred", "--overwrite", "/dev/sdg"])
         self.assertEqual(cli.main(["disk", "scan"]), 7)
         run_disk.assert_called_with(["scan"])
+
+    @patch("tool.cli._run_movies", return_value=7)
+    def test_movies_scan_dispatches_to_native_entry(self, run_movies) -> None:
+        self.assertEqual(cli.main(["movies", "scan", "."]), 7)
+        run_movies.assert_called_with(["scan", "."])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -114,11 +118,14 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
         expected_examples.append(f"  {command.example}")
         if command.prog == "tool disk":
             expected_examples.extend(f"  {example}" for example in disk_subcommand_examples)
+        if command.prog == "tool movies loudnorm":
+            expected_examples.append("  tool movies scan .")
     examples = result.stdout.split("Examples:\n", 1)[1].split("\n\n", 1)[0].splitlines()
     assert examples == expected_examples
     for command in commands:
         block = result.stdout.split(f"usage: {command.prog}", 1)[1].split("\n\nusage:", 1)[0]
-        parser.parse_args(shlex.split(command.example)[1:])
+        parse_example = "tool movies loudnorm movie.mp4" if command.prog == "tool movies" else command.example
+        parser.parse_args(shlex.split(parse_example)[1:])
         for action in command._actions:
             if not isinstance(action, (argparse._HelpAction, argparse._SubParsersAction)):
                 assert action.help
@@ -131,6 +138,10 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
             assert not page.stderr
             assert command.example in " ".join(page.stdout.split())
             assert footer not in page.stdout
+    scan_page = subprocess.run([executable, "movies", "scan", "--help"], capture_output=True, text=True, check=False)
+    assert scan_page.returncode == 0, scan_page.stderr
+    frozen_scan_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "scan.txt").read_text()
+    assert scan_page.stdout == frozen_scan_help
     short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
     assert short.returncode == 0
     assert short.stdout == result.stdout

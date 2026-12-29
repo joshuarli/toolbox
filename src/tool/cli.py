@@ -25,6 +25,16 @@ def _disk_entry() -> Path:
     return Path(__file__).resolve().parents[2] / "xsh" / "disk" / "disk.xsh"
 
 
+def _movies_entry() -> Path:
+    override = os.environ.get("TOOL_MOVIES_ENTRY")
+    if override is not None:
+        return Path(override)
+    packaged = Path(__file__).parent / "movies_xsh" / "movies.xsh"
+    if packaged.is_file():
+        return packaged
+    return Path(__file__).resolve().parents[2] / "xsh" / "movies" / "movies.xsh"
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -104,12 +114,16 @@ def _frozen_help(entry: Path, const_name: str) -> str | None:
     return None
 
 
-def _run_disk(rest: list[str]) -> int:
+def _movies_help_const_for(rest: list[str]) -> str | None:
+    if len(rest) == 2 and rest[0] == "scan" and rest[1] in {"-h", "--help"}:
+        return "HELP_SCAN"
+    return None
+
+
+def _run_entry(entry: Path, rest: list[str], help_const: str | None) -> int:
     try:
-        entry = _disk_entry()
         if not entry.is_file():
-            raise RuntimeError(f"could not locate the disk entry point at {entry}")
-        help_const = _help_const_for(rest)
+            raise RuntimeError(f"could not locate the entry point at {entry}")
         if help_const is not None:
             help_text = _frozen_help(entry, help_const)
             if help_text is not None:
@@ -126,6 +140,14 @@ def _run_disk(rest: list[str]) -> int:
     if completed.returncode < 0:
         return 128 - completed.returncode
     return completed.returncode
+
+
+def _run_disk(rest: list[str]) -> int:
+    return _run_entry(_disk_entry(), rest, _help_const_for(rest))
+
+
+def _run_movies(rest: list[str]) -> int:
+    return _run_entry(_movies_entry(), rest, _movies_help_const_for(rest))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -153,6 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_disk(["--help-top"])
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
+    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] == "scan":
+        return _run_movies(argv_list[1:])
     parser = build_parser()
     args = parser.parse_args(argv_list)
     handler = args.handler

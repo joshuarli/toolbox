@@ -115,3 +115,14 @@ test test_packet_bitrate_of {
   let pts_only = json.decode("""[{"size": "500", "pts_time": "1.0"}, {"size": "500", "pts_time": "2.0"}]""")?.require(List[Any])?
   assert probe.packet_bitrate_of(pts_only) == 8000
 }
+
+test test_probe_audio_br_fixture {
+  match probe.probe_audio_br(p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv", 0, 8) {
+    Ok(br) => {
+      assert br != null and br >= 69000 and br <= 73000
+    },
+    Err(_) => {
+      assert false
+    },
+  }
+}

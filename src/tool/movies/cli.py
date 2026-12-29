@@ -46,12 +46,6 @@ def cmd_loudnorm(args: argparse.Namespace) -> None:
         loudnorm.normalize(file)
 
 
-def cmd_scan(args: argparse.Namespace) -> None:
-    from tool.movies import scan_encodes
-
-    scan_encodes.run_from_args(args)
-
-
 def cmd_mkvtomp4(args: argparse.Namespace) -> None:
     from tool.movies import mkvtomp4
 
@@ -180,10 +174,6 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_loudnorm = sub.add_parser("loudnorm", example="tool movies loudnorm movie.mp4", help="normalize audio loudness to -16 LUFS")
     p_loudnorm.add_argument("file", nargs="+", type=Path, help="files to normalize")
     p_loudnorm.set_defaults(handler=cmd_loudnorm)
-
-    p_scan = sub.add_parser("scan", example="tool movies scan .", help="scan movie files for encode quality issues")
-    p_scan.add_argument("paths", nargs="*", type=Path, default=[Path(".")], help="files or directories to scan")
-    p_scan.set_defaults(handler=cmd_scan)
 
     p_merge_srt = sub.add_parser("merge-srt", example="tool movies merge-srt movies", help="merge sidecar .srt files into .mp4/.mkv containers")
     p_merge_srt.add_argument("directory", type=Path, help="directory containing .mp4 and .srt pairs")
