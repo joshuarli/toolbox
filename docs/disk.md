@@ -20,7 +20,16 @@ Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<ide
 
 `info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` and `bench` accept `--unmount` to unmount the disk first and leave it unmounted, which gives the cleanest measurements on a freshly plugged-in drive; `qualify` always unmounts. Whenever a command works on an unmounted disk it leaves a per-process marker under `/run/tool-disk-automount-inhibit/` on Linux, containing that attachment's disk sequence and device name. The automounter skips only a matching device, so other drives can still mount; the marker is removed when the command exits. `scan` continues past read errors and fails if it finds any.
 
-Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health. On Linux, `info` reads SMART through `smartctl` when it is installed; without it, or through a bridge that hides it, SMART is likewise reported unavailable. On Linux, `info` and the disk list also show a USB disk's negotiated link speed and bus path (root bus, hub, port) from sysfs when available, which separates a slow stick from a slow port or hub.
+Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health. On Linux, `info` reads a SMART pass/fail status through `smartctl` when it is installed; without it, or when the command fails or cannot read a status, SMART is reported unavailable. `info` does not show SMART attributes or logs. On Linux, `info` and the disk list also show a USB disk's negotiated link speed and bus path (root bus, hub, port) from sysfs when available, which helps identify possible link or hub limits but does not by itself identify the cause of slow I/O.
+
+## Interpreting health results
+
+Report observations before causes. Include the model, connection speed and path, workload, throughput and latency, integrity coverage, and kernel errors seen during the same run. Separate a performance recommendation from a health verdict.
+
+- `SMART: unavailable` does not say whether the drive lacks SMART, `smartctl` is missing, or the USB bridge prevents access. Check the host tool and, when useful, `smartctl --scan-open`; report only the cause you verified. A SMART pass based on attributes is narrower than a complete device report if the bridge cannot return status or logs.
+- `qualify PASS` is an integrity result for the coverage described above, not a diagnosis of health or performance.
+- Normal reads with very slow writes support a write-path bottleneck, but do not identify whether it is the device, its controller, bridge, or host. A wait in `blk_mq_get_tag` identifies block-queue waiting, not NAND wear. No kernel errors means none were logged during that interval; it does not rule out internal device stalls. USB identifiers and serials do not prove authenticity.
+- Treat wear, counterfeit capacity, and controller failure as hypotheses until a measurement distinguishes them. Retiring a drive for unacceptable speed can be reasonable even when sampled integrity passes; do not label it a health failure without evidence of errors or failing health data.
 
 ## Qualifying a disk
 
