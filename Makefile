@@ -12,8 +12,8 @@ coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
 
-.PHONY: disk-io disk-safety disk-contract
-disk-io disk-safety disk-contract:
+.PHONY: disk-io disk-safety disk-contract disk-workloads disk-integrity
+disk-io disk-safety disk-contract disk-workloads disk-integrity:
 	bootstrap/buildlib-tasks scripts/disk_checks.xsh $@
 
 .PHONY: clean

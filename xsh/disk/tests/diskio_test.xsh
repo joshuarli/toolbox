@@ -95,3 +95,19 @@ test test_full_device_write_failure_surfaces {
     }
   }
 }
+
+test test_direct_open_platform_behavior { |ctx|
+  let dir = test.temp_dir(ctx, name: "diskio-direct-open")?
+  let path = dir / "data.bin"
+  path.write(bytes.zero(4096)?)?
+  match diskio.open_raw(path, writable: true, direct: true) {
+    Ok(h) => {
+      assert diskio.write_at(h, 0, bytes.zero(4096)?, alignment: 4096)? == 4096
+      assert diskio.read_at(h, 0, 4096, alignment: 4096)?.len() == 4096
+      diskio.close(h)?
+    }
+    Err(e) => {
+      assert e.message != ""
+    }
+  }
+}

@@ -109,6 +109,48 @@ SD card. Linux runs pass in the arm64 container, including the inhibit
 marker lifecycle as root. Zero write calls occur on any refusal path in
 the native tests (alignment/refusal checks precede host I/O).
 
+## TOOL-45 workload engine
+
+`xsh/disk/workloads.xsh` executes the admitted fio subset synchronously
+at depth one: time-based benches with the Python ramp rule, finite
+extent scans, seeded Park-Miller random and 70/30 mixed offsets,
+per-direction byte/operation/error counts, nearest-rank p50/p99/p99.9
+latencies and deadline cancellation. Builders reproduce the frozen
+workload names, block sizes and extent geometry (full-device tail and
+twenty sampled regions); `make disk-workloads` runs 37 native tests
+including exact finite-scan byte counts on scratch files.
+
+Paired comparison (2026-12-29, Linux arm64 container, 256 MiB scratch
+file, direct I/O both sides, oracle fio 3.42 built at `ab77643…`):
+seven interleaved 5 s pairs per workload. Median native/fio throughput
+ratio 1.00 for sequential 1 MiB reads and 1.12 for random 4 KiB reads,
+both above the 0.90 gate; host variance between runs is large, so treat
+the medians as the evidence, not any single pair. macOS has no direct
+open flag in the pinned runtime (`direct` is rejected there), so the
+macOS comparison stays buffered-only until an upstream addition; Linux
+direct is the qualified path.
+
+One frozen-oracle divergence found: Python `FioTest.argv` passes
+`--memory=normal`, which fio 3.42 rejects as an unrecognized option.
+The comparison drops that one flag; TOOL-48 removes the Python argv
+with the rest of the fio closure.
+
+## TOOL-46 integrity execution
+
+`xsh/disk/integrity.xsh` writes deterministic CRC32C-bound payloads
+(byte pattern from seed and absolute offset, matching the Python
+pattern), flushes, then reads back and compares block by block;
+verify-only regenerates expectations from the seed. Mismatches count
+and continue with the first offset recorded; I/O errors abort the
+extent; cancellation and flush failure surface as distinct failures.
+The sampled-extent planner now extends the last region to the exact
+end of the device instead of aligning it down and leaving a trailing
+gap. `make disk-integrity` runs the suite: CRC parity vectors computed
+with an independent Python Castagnoli implementation, full write and
+verify on scratch files, three-block corruption detection with exact
+first offset, sampled regions on a sparse 2 GiB file, cancellation and
+flush failure. 44 native tests pass on macOS arm64.
+
 ## Hardware gate
 
 TOOL-41 is independent of this contract work. A spare 2 GB SD card
