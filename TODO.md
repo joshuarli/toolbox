@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-58 · P3 · port movies generate-library to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/generate_movie_library.py
-- **Problem:** Library HTML generation walks directories and renders templates in Python.
-- **Recommendation:** Port walk + rendering to XSH entry subcommand; golden HTML fixtures.
-- **Acceptance:** Native tests pass; generated HTML matches Python golden output.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-59 · P3 · port movies prepare to XSH
 
 - **Area:** python-exit
