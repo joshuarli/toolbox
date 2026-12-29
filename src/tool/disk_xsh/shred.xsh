@@ -448,10 +448,13 @@ export proc execute_naive(h: diskio.DiskHandle, kind: Str, target: safety.Target
     }
   }
   match diskio.flush(h, path) {
-    Err(_) => {
+    diskio.Failed(_) => {
       return Ok(ShredResult(failure: "could not confirm the changes were saved. Warning: device cache flush failed.", written: written, error_count: 1, notes: notes))
     }
-    Ok(_) => {}
+    diskio.Unsupported(_) => {
+      return Ok(ShredResult(failure: "could not confirm the changes were saved. Warning: device cache flush unsupported by this device.", written: written, error_count: 1, notes: notes))
+    }
+    diskio.Confirmed => {}
   }
   if revalidate {
     match revalidate_target(kind, target, "erasable") {
@@ -463,7 +466,7 @@ export proc execute_naive(h: diskio.DiskHandle, kind: Str, target: safety.Target
   }
   match backend.flush_device_cache(kind, path) {
     Ok(false) => {
-      notes += ["NOTE: the device does not support a cache flush."]
+      return Ok(ShredResult(failure: "could not confirm the changes were saved. Warning: device cache flush unsupported by this device.", written: written, error_count: 1, notes: notes))
     }
     Ok(true) => {}
     Err(e) => {
@@ -517,17 +520,26 @@ export proc execute_overwrite(h: diskio.DiskHandle, kind: Str, target: safety.Ta
     offset += length
   }
   match diskio.flush(h, path) {
-    Err(e) => {
+    diskio.Failed(message) => {
       errors += 1
       if samples.len() < MAX_SAMPLES {
-        samples += [f"ERROR: zero pass at byte 0: fsync: {e.message}"]
+        samples += [f"ERROR: zero pass at byte 0: fsync: {message}"]
       }
     }
-    Ok(_) => {}
+    diskio.Unsupported(message) => {
+      errors += 1
+      if samples.len() < MAX_SAMPLES {
+        samples += [f"ERROR: zero pass at byte 0: fsync unsupported: {message}"]
+      }
+    }
+    diskio.Confirmed => {}
   }
   match backend.flush_device_cache(kind, path) {
     Ok(false) => {
-      notes += ["NOTE: the device does not support a cache flush; verifying read-back anyway."]
+      errors += 1
+      if samples.len() < MAX_SAMPLES {
+        samples += ["ERROR: zero pass at byte 0: device cache flush unsupported by this device"]
+      }
     }
     Ok(true) => {}
     Err(e) => {

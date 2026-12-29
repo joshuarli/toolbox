@@ -106,10 +106,13 @@ proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.E
     }
     if failure == null {
       match diskio.flush(h, path) {
-        Err(_) => {
-          failure = f"could not flush cache after writing {path.display()}"
+        diskio.Confirmed => {}
+        diskio.Unsupported(message) => {
+          failure = f"flush unconfirmed (unsupported) after writing {path.display()}: {message}"
         }
-        Ok(_) => {}
+        diskio.Failed(message) => {
+          failure = f"could not flush cache after writing {path.display()}: {message}"
+        }
       }
     }
   }

@@ -137,43 +137,64 @@ export proc write_at(h: DiskHandle, offset: Int, data: Bytes, alignment: Int = 0
   }
 }
 
-proc flush_tolerate(e: Error, path: Path) -> Result[Unit, Error] {
-  if path.display().starts_with("/dev/") and ("Inappropriate ioctl" in e.message or "Invalid argument" in e.message or "Operation not supported by device" in e.message or "Not a tty" in e.message) {
-    Ok(())
+## Typed durability outcome of one flush attempt. Only Confirmed is
+## persistence evidence; Unsupported and Failed must never be reported
+## as a successful flush.
+export enum FlushOutcome { Confirmed, Unsupported(Str), Failed(Str) }
+
+## Classifies a host flush refusal. Device nodes reject sync ioctls with
+## ENOTTY/EINVAL/EOPNOTSUPP; those mean persistence is unconfirmed, not
+## success. The same refusal on a regular path is a plain failure.
+export pure classify_flush_error(message: Str, is_device: Bool) -> FlushOutcome {
+  if is_device and ("Inappropriate ioctl" in message or "Invalid argument" in message or "Operation not supported by device" in message or "Not a tty" in message or "Operation not supported" in message) {
+    Unsupported(message)
   } else {
-    Err(e)
+    Failed(message)
   }
 }
 
-## Flushes written data to stable storage. Regular files sync through
-## their descriptor; raw descriptors flush by path (blockdev flush on
-## Linux, fsync elsewhere) and host refusals surface as errors. Device
-## nodes reject the sync ioctl with ENOTTY; reads through the same
-## device stay coherent, so that refusal counts as flushed.
-export proc flush(h: DiskHandle, path: Path) -> Result[Unit, Error] {
+## Flushes written data toward stable storage and reports the typed
+## outcome. Regular files sync through their descriptor or path; raw
+## descriptors flush by path (blockdev flush on Linux, fsync elsewhere,
+## guarded device-cache ioctl once xsh#1817 lands). Local errors (stat)
+## surface as Failed, never as success.
+export proc flush(h: DiskHandle, path: Path) -> FlushOutcome {
+  let is_device = path.display().starts_with("/dev/")
   match h {
     File(f) => {
       match f.sync() {
-        Ok(_) => Ok(()),
-        Err(e) => flush_tolerate(e, path),
+        Ok(_) => Confirmed,
+        Err(e) => classify_flush_error(e.message, is_device),
       }
     }
     Fd(fd) => {
-      let st = unix.fd_stat(fd)?
-      var inner: Result[Unit, Error] = Ok(())
-      if st.kind == "file" {
-        inner = fs.fsync(path)
-      } else {
-        let uname = system.uname()?
-        if uname.sysname == "Linux" {
-          inner = linux.blockdev_flush(path)
-        } else {
-          inner = fs.fsync(path)
+      match unix.fd_stat(fd) {
+        Err(e) => Failed(e.message),
+        Ok(st) => {
+          if st.kind == "file" {
+            match fs.fsync(path) {
+              Ok(_) => Confirmed,
+              Err(e) => classify_flush_error(e.message, is_device),
+            }
+          } else {
+            match system.uname() {
+              Err(e) => Failed(e.message),
+              Ok(uname) => {
+                if uname.sysname == "Linux" {
+                  match linux.blockdev_flush(path) {
+                    Ok(_) => Confirmed,
+                    Err(e) => classify_flush_error(e.message, true),
+                  }
+                } else {
+                  match fs.fsync(path) {
+                    Ok(_) => Confirmed,
+                    Err(e) => classify_flush_error(e.message, true),
+                  }
+                }
+              }
+            }
+          }
         }
-      }
-      match inner {
-        Ok(_) => Ok(()),
-        Err(e) => flush_tolerate(e, path),
       }
     }
   }

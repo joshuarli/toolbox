@@ -1435,7 +1435,7 @@ proc worker_main(rest: List[Str]) {
           match backend.flush_device_cache(kind, raw_path) {
             Ok(flushed) => {
               if !flushed {
-                flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: null, note: "not supported by this device", report: null)
+                flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: "device cache flush unconfirmed: unsupported by this device", note: null, report: null)
               }
             }
             Err(e) => {
