@@ -134,13 +134,3 @@ Next: 62
 - **Effort:** L
 - **Blocked by:** TOOL-60
 
-### TOOL-50 · P4 · port CLI startup benchmark to XSH
-
-- **Area:** python-exit
-- **Where:** bench/cli_startup.py, tests/test_bench_cli_startup.py
-- **Problem:** The startup benchmark is Python; it also predates the shim and should measure shim + runtime dispatch.
-- **Recommendation:** Port bench/cli_startup.py to bench/cli_startup.xsh with a native xsht test for its checks; delete both Python files.
-- **Acceptance:** make bench-check (new) passes; benchmark output format unchanged.
-- **Fix with:** none
-- **Effort:** S
-
