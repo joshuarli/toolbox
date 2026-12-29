@@ -1,0 +1,9 @@
+usage: tool movies convert [-h] paths [paths ...]
+
+positional arguments:
+  paths       movie files or directories
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies convert movie.mkv Full reference: tool --help.

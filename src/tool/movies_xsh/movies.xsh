@@ -6,6 +6,7 @@ use helptexts
 use library
 use loudnorm
 use prepare
+use verified
 use merge
 use mkv
 use scan
@@ -278,6 +279,87 @@ if argv[0] == "scan" {
     Err(message) => {
       eprint $message
       exit 1
+    }
+  }
+} else if argv[0] == "optimize" or argv[0] == "convert" or argv[0] == "inspect" or argv[0] == "compare" {
+  let sub = argv[0]
+  var usage = helptexts.USAGE_OPTIMIZE
+  var help_page = helptexts.HELP_OPTIMIZE
+  if sub == "convert" {
+    usage = helptexts.USAGE_CONVERT
+    help_page = helptexts.HELP_CONVERT
+  } else if sub == "inspect" {
+    usage = helptexts.USAGE_INSPECT
+    help_page = helptexts.HELP_INSPECT
+  } else if sub == "compare" {
+    usage = helptexts.USAGE_COMPARE
+    help_page = helptexts.HELP_COMPARE
+  }
+  var paths: List[Path] = []
+  var in_place = false
+  var i = 1
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      print_help(help_page)
+      exit 0
+    } else if !options_done and token == "--in-place" and sub == "optimize" {
+      in_place = true
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      fail_usage(usage, f"tool movies {sub}", f"unrecognized arguments: {token}")
+    } else {
+      paths += [Path(token)]
+    }
+    i += 1
+  }
+  var required = "paths"
+  if sub == "inspect" {
+    required = "path"
+  } else if sub == "compare" {
+    required = "original candidate"
+  }
+  if paths.is_empty() {
+    fail_usage(usage, f"tool movies {sub}", f"the following arguments are required: {required}")
+  }
+  var swift_source = p"hardware_decode.swift"
+  match process.script_path() {
+    Ok(script) => {
+      swift_source = script.parent / "hardware_decode.swift"
+    }
+    Err(_) => {}
+  }
+  if sub == "inspect" {
+    match verified.inspect_cmd("ffmpeg", paths[0], swift_source) {
+      Ok(_) => exit 0,
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  } else if sub == "compare" {
+    if paths.len() < 2 {
+      fail_usage(usage, "tool movies compare", "the following arguments are required: candidate")
+    }
+    if paths.len() > 2 {
+      fail_usage(usage, "tool movies compare", f"unrecognized arguments: {paths[2].display()}")
+    }
+    match verified.compare_cmd("ffmpeg", paths[0], paths[1]) {
+      Ok(_) => exit 0,
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  } else {
+    match verified.process_paths_cmd("ffmpeg", paths, swift_source, sub == "optimize", in_place) {
+      Ok(code) => exit code,
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
     }
   }
 } else {

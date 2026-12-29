@@ -1,0 +1,9 @@
+usage: tool movies inspect [-h] path
+
+positional arguments:
+  path        movie file
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies inspect movie.mp4 Full reference: tool --help.

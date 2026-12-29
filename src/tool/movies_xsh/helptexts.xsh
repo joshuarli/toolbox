@@ -48,3 +48,27 @@ export const HELP_PREPARE: Str = "usage: tool movies prepare [-h] [--ffmpeg-only
 
 ## Usage block for prepare errors.
 export const USAGE_PREPARE: Str = "usage: tool movies prepare [-h] [--ffmpeg-only] paths [paths ...]"
+
+## Full optimize help output.
+export const HELP_OPTIMIZE: Str = "usage: tool movies optimize [-h] [--in-place] paths [paths ...]\n\npositional arguments:\n  paths       movie files or directories\n\noptions:\n  -h, --help  show this help message and exit\n  --in-place  replace verified MP4 inputs instead of writing siblings\n\nExamples: tool movies optimize ~/Movies Full reference: tool --help.\n"
+
+## Usage block for optimize errors.
+export const USAGE_OPTIMIZE: Str = "usage: tool movies optimize [-h] [--in-place] paths [paths ...]"
+
+## Full convert help output.
+export const HELP_CONVERT: Str = "usage: tool movies convert [-h] paths [paths ...]\n\npositional arguments:\n  paths       movie files or directories\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies convert movie.mkv Full reference: tool --help.\n"
+
+## Usage block for convert errors.
+export const USAGE_CONVERT: Str = "usage: tool movies convert [-h] paths [paths ...]"
+
+## Full inspect help output.
+export const HELP_INSPECT: Str = "usage: tool movies inspect [-h] path\n\npositional arguments:\n  path        movie file\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies inspect movie.mp4 Full reference: tool --help.\n"
+
+## Usage block for inspect errors.
+export const USAGE_INSPECT: Str = "usage: tool movies inspect [-h] path"
+
+## Full compare help output.
+export const HELP_COMPARE: Str = "usage: tool movies compare [-h] original candidate\n\npositional arguments:\n  original    reference movie\n  candidate   movie to score against the reference\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies compare original.mp4 optimized.mp4 Full reference: tool\n--help.\n"
+
+## Usage block for compare errors.
+export const USAGE_COMPARE: Str = "usage: tool movies compare [-h] original candidate"

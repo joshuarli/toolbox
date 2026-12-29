@@ -58,6 +58,9 @@ class CliTests(unittest.TestCase):
         run_movies.assert_called_with(["generate-library", "fetch", "Alien"])
         self.assertEqual(cli.main(["movies", "prepare", "films"]), 7)
         run_movies.assert_called_with(["prepare", "films"])
+        for sub in ("optimize", "convert", "inspect", "compare"):
+            self.assertEqual(cli.main(["movies", sub, "movie.mp4"]), 7)
+            run_movies.assert_called_with([sub, "movie.mp4"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -162,6 +165,11 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert loudnorm_page.returncode == 0, loudnorm_page.stderr
     frozen_loudnorm_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "loudnorm.txt").read_text()
     assert loudnorm_page.stdout == frozen_loudnorm_help
+    for sub in ("optimize", "convert", "inspect", "compare"):
+        sub_page = subprocess.run([executable, "movies", sub, "--help"], capture_output=True, text=True, check=False)
+        assert sub_page.returncode == 0, sub_page.stderr
+        frozen_sub_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / f"{sub}.txt").read_text()
+        assert sub_page.stdout == frozen_sub_help
     prepare_page = subprocess.run([executable, "movies", "prepare", "--help"], capture_output=True, text=True, check=False)
     assert prepare_page.returncode == 0, prepare_page.stderr
     frozen_prepare_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "prepare.txt").read_text()

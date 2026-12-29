@@ -1,0 +1,11 @@
+usage: tool movies compare [-h] original candidate
+
+positional arguments:
+  original    reference movie
+  candidate   movie to score against the reference
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies compare original.mp4 optimized.mp4 Full reference: tool
+--help.

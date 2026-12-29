@@ -19,19 +19,7 @@ def cmd_prepare(args: argparse.Namespace) -> None:
 
 
 def cmd_verified(args: argparse.Namespace) -> None:
-    from tool.movies import verified_movie
-
-    try:
-        if args.movies_cmd == "inspect":
-            verified_movie.inspect(args.path)
-        elif args.movies_cmd == "compare":
-            verified_movie.compare(args.original, args.candidate)
-        else:
-            verified_movie.process_paths(
-                args.paths, optimize=args.movies_cmd == "optimize", in_place=getattr(args, "in_place", False),
-            )
-    except (OSError, RuntimeError, ValueError) as error:
-        raise SystemExit(str(error)) from error
+    raise SystemExit("tool movies optimize/convert/inspect/compare run through the native entry")
 
 
 def cmd_library_generate(args: argparse.Namespace) -> None:

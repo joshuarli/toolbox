@@ -131,6 +131,14 @@ def _movies_help_const_for(rest: list[str]) -> str | None:
             return "HELP_LOUDNORM"
         if rest[0] == "prepare":
             return "HELP_PREPARE"
+        if rest[0] == "optimize":
+            return "HELP_OPTIMIZE"
+        if rest[0] == "convert":
+            return "HELP_CONVERT"
+        if rest[0] == "inspect":
+            return "HELP_INSPECT"
+        if rest[0] == "compare":
+            return "HELP_COMPARE"
     return None
 
 
@@ -189,7 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_disk(["--help-top"])
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
-    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt", "mkvtomp4", "loudnorm", "prepare"}:
+    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt", "mkvtomp4", "loudnorm", "prepare", "optimize", "convert", "inspect", "compare"}:
         return _run_movies(argv_list[1:])
     if len(argv_list) > 2 and argv_list[:1] == ["movies"] and argv_list[1] == "generate-library" and argv_list[2] in {"generate", "fetch"}:
         return _run_movies(argv_list[1:])

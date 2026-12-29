@@ -1,0 +1,10 @@
+usage: tool movies optimize [-h] [--in-place] paths [paths ...]
+
+positional arguments:
+  paths       movie files or directories
+
+options:
+  -h, --help  show this help message and exit
+  --in-place  replace verified MP4 inputs instead of writing siblings
+
+Examples: tool movies optimize ~/Movies Full reference: tool --help.
