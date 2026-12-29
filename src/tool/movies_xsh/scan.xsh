@@ -3,7 +3,8 @@
 
 use probe
 
-pure esc() -> Str {
+## The ANSI escape character.
+export pure esc() -> Str {
   match bytes.from_ints([27]) {
     Ok(b) => b.utf8() ?? "",
     Err(_) => "",

@@ -1,0 +1,11 @@
+usage: tool movies mkvtomp4 [-h] [--apply] [--dest DEST] file [file ...]
+
+positional arguments:
+  file         MKV file(s) to remux
+
+options:
+  -h, --help   show this help message and exit
+  --apply      actually remux (default is dry run)
+  --dest DEST  output directory (default: same as source)
+
+Examples: tool movies mkvtomp4 movie.mkv Full reference: tool --help.

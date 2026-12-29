@@ -38,7 +38,6 @@ def test_cli_help_registers_expected_subcommands():
         "inspect",
         "compare",
         "encode",
-        "mkvtomp4",
         "loudnorm",
         "scan",
         "generate-library",
@@ -54,6 +53,16 @@ def test_cli_help_registers_expected_subcommands():
     )
     assert merge_page.returncode == 0
     assert merge_page.stdout.startswith("usage: tool movies merge-srt")
+
+    mkv_page = subprocess.run(
+        [sys.executable, "-m", "tool", "movies", "mkvtomp4", "--help"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert mkv_page.returncode == 0
+    assert mkv_page.stdout.startswith("usage: tool movies mkvtomp4")
 
 
 def test_no_module_level_cli_duplicates():

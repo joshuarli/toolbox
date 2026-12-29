@@ -6,7 +6,7 @@ cli main() {
     "##! xsh/run xsh/movies/fixtures/gen_help.xsh after any wording change.",
     "",
   ]
-  for name in ["scan", "merge-srt"] {
+  for name in ["scan", "merge-srt", "mkvtomp4"] {
     let text = (fixtures / f"{name}.txt").read_text()?
     let usage = text.split("\n\n")[0]
     let const_name = name.split("-").join(separator: "_").upper()

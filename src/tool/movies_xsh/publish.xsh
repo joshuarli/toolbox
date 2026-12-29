@@ -17,6 +17,146 @@ export proc fsync_file(path: Path) -> Result[Unit, Error] {
   fs.fsync(path)
 }
 
+## Whether any entry exists at a path, including a dangling link.
+export proc lexists(path: Path) -> Bool {
+  match fs.stat(path, follow_symlinks: false) {
+    Ok(_) => true,
+    Err(_) => false,
+  }
+}
+
+## Renames a staged file onto a destination that must not exist.
+export proc rename_exclusive(staged: Path, output: Path) -> Result[Unit, Str] {
+  match staged.rename(to: output) {
+    Ok(_) => Ok(()),
+    Err(e) => Err(e.message),
+  }
+}
+
+## Removes a published file only when it still matches the identity
+## returned when it was published.
+export proc remove_if_same_identity(output: Path, identity: SourceIdentity) -> Result[Unit, Str] {
+  match fs.stat(output, follow_symlinks: false) {
+    Err(_) => Ok(()),
+    Ok(st) => {
+      if st.dev == identity.dev and st.ino == identity.ino {
+        match output.remove() {
+          Ok(_) => Ok(()),
+          Err(e) => Err(e.message),
+        }
+      } else {
+        Ok(())
+      }
+    }
+  }
+}
+
+## Publishes by copying through a private staging directory beside the
+## output, for filesystems where hard links are unavailable.
+export proc copy_exclusive(staged: Path, output: Path) -> Result[SourceIdentity, Str] {
+  let sibling_result = fs.temp_sibling(output)
+  let dir = match sibling_result {
+    Ok(value) => value,
+    Err(e) => {
+      return Err(e.message)
+    },
+  }
+  match dir.mkdir(parents: false) {
+    Err(e) => Err(e.message),
+    Ok(_) => {
+      let local = dir / "payload"
+      defer {
+        let _ = local.remove()
+        let _ = dir.remove_dir()
+      }
+      match staged.copy(to: local) {
+        Err(e) => Err(e.message),
+        Ok(_) => {
+          match fsync_file(local) {
+            Err(e) => Err(e.message),
+            Ok(_) => {
+              match source_identity(local) {
+                Err(e) => Err(e.message),
+                Ok(created) => {
+                  match rename_exclusive(local, output) {
+                    Ok(_) => Ok(created),
+                    Err(message) => {
+                      if lexists(output) {
+                        Err(f"output already exists: {output.display()}")
+                      } else {
+                        Err(message)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+## Publishes one staged file without overwriting an existing output.
+export proc publish_one(staged: Path, output: Path) -> Result[SourceIdentity, Str] {
+  if lexists(output) {
+    return Err(f"output already exists: {output.display()}")
+  }
+  let staged_result = source_identity(staged)
+  let identity = match staged_result {
+    Ok(value) => value,
+    Err(e) => {
+      return Err(e.message)
+    },
+  }
+  match fs.link(staged, output) {
+    Ok(_) => Ok(identity),
+    Err(_) => {
+      match copy_exclusive(staged, output) {
+        Ok(created) => Ok(created),
+        Err(message) => Err(message),
+      }
+    }
+  }
+}
+
+## One staged file and its destination.
+export type PublishPair = {staged: Path, output: Path}
+
+## Publishes every staged file, rolling back earlier outputs when one
+## publication fails.
+export proc publish_outputs(pairs: List[PublishPair]) -> Result[Unit, Str] {
+  var published: List[PublishPair] = []
+  var identities: List[SourceIdentity] = []
+  for pair in pairs {
+    match publish_one(pair.staged, pair.output) {
+      Ok(identity) => {
+        published += [pair]
+        identities += [identity]
+      }
+      Err(message) => {
+        var cleanup_errors: List[Str] = []
+        var i = published.len() - 1
+        while i >= 0 {
+          match remove_if_same_identity(published[i].output, identities[i]) {
+            Ok(_) => {}
+            Err(detail) => {
+              cleanup_errors += [detail]
+            }
+          }
+          i -= 1
+        }
+        if cleanup_errors.is_empty() {
+          return Err(message)
+        }
+        return Err(f"output publication failed: {message}; cleanup failed: {cleanup_errors.join(separator: "; ")}")
+      }
+    }
+  }
+  Ok(())
+}
+
 ## Replaces a source with a staged file only when the source still
 ## matches the identity captured before staging.
 export proc atomic_replace(staged: Path, output: Path, expected: SourceIdentity?) -> Result[Unit, Str] {

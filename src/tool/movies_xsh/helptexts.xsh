@@ -12,3 +12,9 @@ export const HELP_MERGE_SRT: Str = "usage: tool movies merge-srt [-h] directory\
 
 ## Usage block for merge-srt errors.
 export const USAGE_MERGE_SRT: Str = "usage: tool movies merge-srt [-h] directory"
+
+## Full mkvtomp4 help output.
+export const HELP_MKVTOMP4: Str = "usage: tool movies mkvtomp4 [-h] [--apply] [--dest DEST] file [file ...]\n\npositional arguments:\n  file         MKV file(s) to remux\n\noptions:\n  -h, --help   show this help message and exit\n  --apply      actually remux (default is dry run)\n  --dest DEST  output directory (default: same as source)\n\nExamples: tool movies mkvtomp4 movie.mkv Full reference: tool --help.\n"
+
+## Usage block for mkvtomp4 errors.
+export const USAGE_MKVTOMP4: Str = "usage: tool movies mkvtomp4 [-h] [--apply] [--dest DEST] file [file ...]"

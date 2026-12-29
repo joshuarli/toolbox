@@ -4,6 +4,7 @@
 
 use helptexts
 use merge
+use mkv
 use scan
 
 proc print_help(text: Str) {
@@ -84,6 +85,53 @@ if argv[0] == "scan" {
       exit 1
     }
   }
+} else if argv[0] == "mkvtomp4" {
+  var apply = false
+  var dest: Str? = null
+  var files: List[Str] = []
+  var i = 1
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      print_help(helptexts.HELP_MKVTOMP4)
+      exit 0
+    } else if !options_done and token == "--apply" {
+      apply = true
+    } else if !options_done and token == "--dest" {
+      if i + 1 >= argv.len() {
+        fail_usage(helptexts.USAGE_MKVTOMP4, "tool movies mkvtomp4", "argument --dest: expected one argument")
+      }
+      dest = argv[i + 1]
+      i += 1
+    } else if !options_done and token.starts_with("--dest=") {
+      dest = token[7..]
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      fail_usage(helptexts.USAGE_MKVTOMP4, "tool movies mkvtomp4", f"unrecognized arguments: {token}")
+    } else {
+      files += [token]
+    }
+    i += 1
+  }
+  if files.is_empty() {
+    fail_usage(helptexts.USAGE_MKVTOMP4, "tool movies mkvtomp4", "the following arguments are required: file")
+  }
+  for file in files {
+    match mkv.remux(Path(file), apply, dest) {
+      Ok(code) => {
+        if code != 0 {
+          exit code
+        }
+      }
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  }
+  exit 0
 } else {
   eprint $helptexts.USAGE_SCAN
   eprint f"tool movies: error: invalid choice: '{argv[0]}'"

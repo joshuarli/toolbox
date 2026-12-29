@@ -24,7 +24,7 @@ movies-check:
 	mkdir -p .work/tmp/movies-check; \
 	bootstrap/xsh-products .work/tmp/movies-check/provenance.json > .work/tmp/movies-check/products.env; \
 	. .work/tmp/movies-check/products.env; \
-	"$$XSHT" check xsh/movies/probe.xsh xsh/movies/scan.xsh xsh/movies/merge.xsh xsh/movies/publish.xsh xsh/movies/movies.xsh xsh/movies/tests/probe_test.xsh xsh/movies/tests/scan_test.xsh xsh/movies/tests/merge_test.xsh xsh/movies/tests/publish_test.xsh xsh/movies/crop.xsh xsh/movies/tests/crop_test.xsh; \
+	"$$XSHT" check xsh/movies/probe.xsh xsh/movies/scan.xsh xsh/movies/merge.xsh xsh/movies/publish.xsh xsh/movies/movies.xsh xsh/movies/tests/probe_test.xsh xsh/movies/tests/scan_test.xsh xsh/movies/tests/merge_test.xsh xsh/movies/tests/publish_test.xsh xsh/movies/crop.xsh xsh/movies/tests/crop_test.xsh xsh/movies/mkv.xsh xsh/movies/tests/mkv_test.xsh; \
 	(cd xsh/movies && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
 
 .PHONY: bench-check

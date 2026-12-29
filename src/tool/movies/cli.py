@@ -46,13 +46,6 @@ def cmd_loudnorm(args: argparse.Namespace) -> None:
         loudnorm.normalize(file)
 
 
-def cmd_mkvtomp4(args: argparse.Namespace) -> None:
-    from tool.movies import mkvtomp4
-
-    for file in args.file:
-        mkvtomp4.run(Path(file), apply=args.apply, dest=args.dest)
-
-
 def cmd_library_generate(args: argparse.Namespace) -> None:
     from tool.movies import generate_movie_library
 
@@ -156,14 +149,6 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_compare.set_defaults(handler=cmd_verified)
 
     _add_encode_parser(sub)
-
-    p_mkvtomp4 = sub.add_parser(
-        "mkvtomp4", example="tool movies mkvtomp4 movie.mkv", help="remux supported MKV streams to MP4 and extract unsupported streams"
-    )
-    p_mkvtomp4.add_argument("file", nargs="+", type=Path, help="MKV file(s) to remux")
-    p_mkvtomp4.add_argument("--apply", action="store_true", help="actually remux (default is dry run)")
-    p_mkvtomp4.add_argument("--dest", default=None, help="output directory (default: same as source)")
-    p_mkvtomp4.set_defaults(handler=cmd_mkvtomp4)
 
     p_loudnorm = sub.add_parser("loudnorm", example="tool movies loudnorm movie.mp4", help="normalize audio loudness to -16 LUFS")
     p_loudnorm.add_argument("file", nargs="+", type=Path, help="files to normalize")

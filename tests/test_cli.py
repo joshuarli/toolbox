@@ -18,7 +18,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.generate_movie_library",
         "tool.movies.verified_movie",
         "tool.movies.loudnorm",
-        "tool.movies.mkvtomp4",
         "tool.movies.prepare",
     )
     result = subprocess.run(
@@ -54,6 +53,8 @@ class CliTests(unittest.TestCase):
         run_movies.assert_called_with(["scan", "."])
         self.assertEqual(cli.main(["movies", "merge-srt", "movies"]), 7)
         run_movies.assert_called_with(["merge-srt", "movies"])
+        self.assertEqual(cli.main(["movies", "mkvtomp4", "movie.mkv"]), 7)
+        run_movies.assert_called_with(["mkvtomp4", "movie.mkv"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -119,6 +120,8 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
         expected_examples.append(f"  {command.example}")
         if command.prog == "tool disk":
             expected_examples.extend(f"  {example}" for example in disk_subcommand_examples)
+        if command.prog == "tool movies encode":
+            expected_examples.append("  tool movies mkvtomp4 movie.mkv")
         if command.prog == "tool movies loudnorm":
             expected_examples.append("  tool movies scan .")
             expected_examples.append("  tool movies merge-srt movies")
@@ -148,6 +151,10 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert merge_page.returncode == 0, merge_page.stderr
     frozen_merge_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "merge-srt.txt").read_text()
     assert merge_page.stdout == frozen_merge_help
+    mkv_page = subprocess.run([executable, "movies", "mkvtomp4", "--help"], capture_output=True, text=True, check=False)
+    assert mkv_page.returncode == 0, mkv_page.stderr
+    frozen_mkv_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "mkvtomp4.txt").read_text()
+    assert mkv_page.stdout == frozen_mkv_help
     short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
     assert short.returncode == 0
     assert short.stdout == result.stdout
