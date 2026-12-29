@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-60 · P3 · port movies encode core to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/encode.py, src/tool/movies/verified_movie.py, src/tool/movies/movie_quality.py
-- **Problem:** The measured encode search (optimize/convert/legacy encode) is the largest Python component and blocks Python exit.
-- **Recommendation:** Port probe-driven measured search, holdout fidelity and publication to XSH after probe/publish/prepare slices; port verified/encoding tests.
-- **Acceptance:** Native verified-movie tests pass; optimize/convert gates behave identically on fixtures.
-- **Fix with:** none
-- **Effort:** L
-
 ### TOOL-61 · P3 · retire Python packaging and test runner
 
 - **Area:** python-exit
@@ -33,5 +23,4 @@ Next: 62
 - **Acceptance:** Fresh venv install runs tool disk/movies with no Python interpreter involved; make test-lint equivalents pass.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** TOOL-60
 
