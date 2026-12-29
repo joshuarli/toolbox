@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-52 · P3 · port movies ffprobe parsing to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/probe.py
-- **Problem:** probe.py is the ffprobe JSON parsing base for scan/encode/prepare; Python implementation blocks every movies slice.
-- **Recommendation:** Port to src/tool/movies_xsh/probe.xsh with typed records; port probe tests to native xsht tests; Python probe stays until consumers port.
-- **Acceptance:** Native probe tests pass against recorded ffprobe fixtures; records match Python dataclass fields.
-- **Fix with:** none
-- **Effort:** L
-
 ### TOOL-53 · P3 · port movies scan-encodes to XSH
 
 - **Area:** python-exit
@@ -33,7 +23,6 @@ Next: 62
 - **Acceptance:** Native tests + CLI parity (help/errors) pass; make test shrinks accordingly.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-52
 
 ### TOOL-54 · P3 · port movies merge-srt to XSH
 
@@ -54,7 +43,6 @@ Next: 62
 - **Acceptance:** Native crop tests pass; arguments match Python for fixture streams.
 - **Fix with:** none
 - **Effort:** S
-- **Blocked by:** TOOL-52
 
 ### TOOL-56 · P3 · port movies mkvtomp4 and publish helpers to XSH
 
@@ -75,7 +63,6 @@ Next: 62
 - **Acceptance:** Native tests pass; measured values match Python on fixtures.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-52
 
 ### TOOL-58 · P3 · port movies generate-library to XSH
 
