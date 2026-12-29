@@ -232,3 +232,36 @@ naive `shred` completion. Still open: the physical power-cycle
 reinsert step, ATA erase/recovery on real ATA hardware (the SD
 reader is not an ATA device), and Linux destructive runs against a
 real block device.
+
+## TOOL-62 qualification reopening (2026-12-29)
+
+TOOL-42–48 closure was premature. Audit found: the payload pattern
+depended only on `(seed + offset) % 256`, so blocks aliased at a
+256-byte stride and stale or misdirected writes were undetectable;
+production `--verify-only` generated a fresh seed instead of
+recovering run identity from media (and opened the device writable),
+so it could never pass end-to-end; `diskio.flush` tolerated device
+sync refusals as success, converting unconfirmed flushes into
+persistence evidence; and the originally required read-only legacy
+fio verification was never implemented.
+
+Landed since: typed flush outcomes (`Confirmed`/`Unsupported`/
+`Failed`) across integrity, qualify, and shred, with unsupported or
+failed flushes failing distinctly; integrity format v2 (512-byte
+extent headers with a fresh 32-byte per-run nonce, offset+nonce-bound
+crc32c-chained keystream payloads, header committed only after a
+confirmed data flush, mixed-run refusal) with counterfeit-capacity,
+stale, aliased, ignored-write, truncated-media, and corruption
+negative controls; verify-only recovering identity from media over
+read-only handles; and a stateless read-only legacy fio crc32c
+decoder (header crc over 44 bytes, data crc with fio's unfinalized
+crc32c) validated against fixtures generated independently with a
+from-source fio 3.42 build.
+
+Still gating qualification: xsh#1817 (guarded DKIOCSYNCHRONIZECACHE)
+keeps macOS raw-device flush unconfirmed, so native `qualify` cannot
+PASS on macOS devices and the destructive paths stay unqualified
+there; xsh#1816 (positioned raw-fd I/O); the write/mixed fio
+differential matrix (TOOL-64); and the TOOL-41 physical-media
+evidence. Do not promote `qualify`/`shred` as qualified on macOS
+until those gates pass with recorded evidence.

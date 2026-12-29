@@ -1,7 +1,7 @@
 usage: tool disk scan [-h] [--unmount] [--report REPORT] [disk ...]
 
-Read every byte without writing and report I/O errors. Ctrl-C stops after fio
-finishes its current I/O, writes no report and exits 130; a second Ctrl-C
+Read every byte without writing and report I/O errors. Ctrl-C stops the current I/O operation, writes no report
+and exits 130; a second Ctrl-C
 exits without waiting.
 
 positional arguments:

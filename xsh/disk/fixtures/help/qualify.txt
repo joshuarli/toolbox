@@ -3,7 +3,7 @@ usage: tool disk qualify [-h] [--seconds SECONDS] [--report REPORT]
                          [disk ...]
 
 ERASE a removable or external disk: benchmark, write and verify its full
-capacity. Ctrl-C stops after fio finishes its current I/O, writes no report
+capacity. Ctrl-C stops the current I/O operation, writes no report
 and exits 130; a second Ctrl-C exits without waiting. An interrupted run
 leaves the disk partly overwritten and unmounted.
 
