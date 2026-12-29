@@ -289,3 +289,33 @@ native engine's per-op overhead is at or below fio's on this host
 (all medians ≥90% of fio, in fact ≥110%), not device throughput.
 Device-direct parity (Linux, or macOS after the upstream release)
 remains to be recorded; do not quote these rates as device rates.
+
+### Requalification gate summary (2026-12-29)
+
+Locally provable P0/P1 items from the TOOL-42–61 reopening are landed:
+integrity v2 (offset-bound nonce records, header committed only after
+confirmed flush), media-recovered read-only verify-only, read-only
+legacy fio crc32c verification against independently generated fio
+3.42 fixtures, typed flush outcomes (confirmed/unsupported/failed),
+unqualified presentation of destructive paths, XSH launcher dispatch
+with shell-only bootstrap, CI without Python/uv provisioning, and
+the fio differential matrix above. Linux CI failure was resolved
+upstream (native AAC loudnorm) with no acceptance weakened; CI is
+green on ubuntu-26.04-arm and xcode-27 (macOS runner acquisition
+flake aside, rerun green on 8735b7f).
+
+Still open by design: TOOL-63 — macOS device qualify/shred cannot
+PASS until the upstream primitives in laputa-systems/xsh#1823
+(positioned fd I/O, fsync_fd, DKIOC flush, macOS F_NOCACHE direct)
+merge and release and Toolbox bumps its pins. TOOL-41 physical-media
+PASS likewise waits on that release.
+
+Expendable SD card (/dev/disk4, 1.99 GB, Built-in SDXC Reader):
+identity verified read-only (`tool disk info disk4`: eligible). A
+bounded sampled qualify was started and stopped at the time bound
+after ~15 minutes (slow media, no verdict reached, no output
+recorded); the card stayed responsive afterwards and block 0 held
+no TOOLIN2 magic, consistent with no header being committed without
+a confirmed flush. Full-card PASS/FAIL evidence is deferred to the
+post-release run; image-level cross-process verify-only evidence
+stands in the integrity tests.
