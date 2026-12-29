@@ -3,17 +3,6 @@ Next: 68
 
 # Backlog: tool
 
-### TOOL-62 · P1 · persistent integrity v2: offset-bound nonce records, media-recovered verify-only, legacy fio read-only compat
-
-- **Area:** disk · integrity
-- **Where:** src/tool/disk_xsh/integrity.xsh, src/tool/disk_xsh/disk.xsh (qualify worker), xsh/disk/tests
-- **Problem:** Reopens TOOL-46 (closed prematurely). Closure evidence was same-seed module tests. Production pattern is (seed+offset)%256 (aliased at 256-byte stride, stale/misdirected writes undetectable), verify-only generates a fresh seed instead of recovering run identity from media and opens the device writable, flush refusals are swallowed as success, and legacy fio crc32c read-only verification was never implemented.
-- **Recommendation:** Versioned offset-bound records with fresh per-run nonce (32+ bytes) and deterministic payload; header committed only after confirmed flush; verify-only recovers identity from media over a read-only descriptor and works across processes/power cycles. Independently tested read-only legacy fio crc32c decoder for fio-written media; never silently accept unknown/mixed formats. First/last/non-1MiB tails, exact coverage reporting, flush unsupported vs failed distinguished.
-- **Acceptance:** disk-integrity: stale/ignored/misdirected/corrupted (several offsets)/mixed run IDs/truncated/counterfeit-capacity negative controls fail; legacy fio-3.42-generated fixtures verify read-only; verify-only recovers identity from media with read-only handle in a separate process; unconfirmed flush never counts as persistence.
-- **Fix with:** none
-- **Effort:** L
-- **Blocked by:** TOOL-63
-
 ### TOOL-63 · P1 · resolve xsh#1816/#1817: positioned raw-fd I/O and guarded macOS device flush primitives
 
 - **Area:** disk · stdlib
@@ -33,7 +22,6 @@ Next: 68
 - **Acceptance:** Matrix recorded with >=90% median fio throughput/IOPS per comparable workload or explicit per-workload exceptions with evidence; no speed claims from cached runs.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-62
 
 ### TOOL-65 · P1 · destructive commands must not be presented as qualified until P0 integrity gates pass
 
@@ -44,7 +32,6 @@ Next: 68
 - **Acceptance:** Docs/help/verdict text carries unqualified status; no qualified claim remains without evidence; recorded evidence flips wording when gates pass.
 - **Fix with:** none
 - **Effort:** S
-- **Blocked by:** TOOL-62
 
 ### TOOL-66 · P1 · shred/ATA flush semantics: typed outcomes, no swallowed refusals
 
