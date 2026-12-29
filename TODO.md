@@ -13,17 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-44 · P1 · Port disk inventory and attachment-bound safety
-
-- **Area:** disk · platform
-- **Where:** src/tool/disk/{linux,macos,ata,core}.py, tests/test_disk_linux.py, tests/test_macos.py, tests/test_disk_ata.py
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Port typed geometry/identity/SMART, whole disk selection, partition and root backing proof, mount/holder checks, privilege boundaries, automount inhibition and exact confirmations. Preserve Linux sysfs/mountinfo/diskseq and macOS diskutil plist/I/O Registry identity. Bind opened descriptor identity to authorized target and revalidate around mutation; fail closed on missing or changed evidence. Use existing platform utilities only where native replacement is not yet proven.
-- **Acceptance:** `disk-safety` task: parity with Python fixture/refusal suite; negative controls for mounted/root/internal/virtual/partition, hot-swap, APFS backing, symlink/device alias, permission/unknown geometry, multi-target validation and marker cleanup; zero write calls on rejection.
-- **Fix with:** none
-- **Effort:** M
-- **Blocked by:** TOOL-42
-
 ### TOOL-45 · P1 · Implement typed XSH fio-subset workload engine
 
 - **Area:** disk · native workloads

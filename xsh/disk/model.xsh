@@ -449,3 +449,88 @@ export proc info_lines(info: DiskInfo) -> Result[List[Str], Error] {
   }
   lines
 }
+
+## True when the name is exactly a whole-disk identifier, with no prefix.
+export pure is_whole_name(name: Str) -> Bool {
+  match normalize_disk(name) {
+    Ok(id) => id == name,
+    Err(_) => false,
+  }
+}
+
+pure suffixes_consumed(rest: Str) -> Bool {
+  var i = 0
+  var ok = true
+  while i < rest.byte_len() {
+    let c = rest[i..i + 1]
+    if c == "s" or c == "p" {
+      let digits = leading_digits(rest[i + 1..])
+      if digits == 0 {
+        ok = false
+        i = rest.byte_len()
+      } else {
+        i += 1 + digits
+      }
+    } else if c in "0123456789" {
+      i += leading_digits(rest[i..])
+    } else {
+      ok = false
+      i = rest.byte_len()
+    }
+  }
+  ok and i == rest.byte_len()
+}
+
+## Maps any disk identifier to its whole-disk prefix, or null when the
+## name is not a whole disk with partition-style suffixes.
+export pure whole_disk_for_identifier(value: Str) -> Str? {
+  var whole_end = -1
+  if value.starts_with("disk") {
+    let d = leading_digits(value[4..])
+    if d > 0 {
+      whole_end = 4 + d
+    }
+  } else if value.starts_with("nvme") {
+    let rest = value[4..]
+    let d1 = leading_digits(rest)
+    if d1 > 0 and rest[d1..d1 + 1] == "n" {
+      let d2 = leading_digits(rest[d1 + 1..])
+      if d2 > 0 {
+        whole_end = 4 + d1 + 1 + d2
+      }
+    }
+  } else if value.starts_with("mmcblk") {
+    let d = leading_digits(value[6..])
+    if d > 0 {
+      whole_end = 6 + d
+    }
+  } else {
+    for prefix in ["xvd", "sd", "vd"] {
+      if value.starts_with(prefix) {
+        let rest = value[prefix.byte_len()..]
+        var n = 0
+        var done = false
+        for i in range(rest.byte_len()) {
+          let c = rest[i..i + 1]
+          let is_letter = c in "abcdefghijklmnopqrstuvwxyz" or c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+          if !done and is_letter {
+            n = i + 1
+          } else {
+            done = true
+          }
+        }
+        if n > 0 {
+          whole_end = prefix.byte_len() + n
+        }
+      }
+    }
+  }
+  if whole_end < 0 {
+    return null
+  }
+  if suffixes_consumed(value[whole_end..]) {
+    value[..whole_end]
+  } else {
+    null
+  }
+}

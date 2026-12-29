@@ -89,6 +89,26 @@ descriptor flush including guarded `DKIOCSYNCHRONIZECACHE`
 Until they land, seek+loop and path-based flush dispatch are the
 documented Toolbox-side behavior, with no silent buffered fallback.
 
+## TOOL-44 inventory and safety
+
+`xsh/disk/safety.xsh` holds attachment identity comparison, mounted
+volume proof from decoded disk lists (including APFS stores, fail-closed
+on unreadable evidence), physical-list parsing and the unmounted check.
+`xsh/disk/macos.xsh` ports diskutil/ioreg plist parsing (root backing,
+registry IDs, partition ranges) with live commands converting plist
+output through `plutil`. `xsh/disk/disk_linux.xsh` reads sysfs geometry,
+USB link details, mounts and `diskseq` attachment IDs, creates the
+automount inhibit marker, and reads ATA SMART status through the guarded
+`linux.ata_smart_status` call. The entry dispatches live `list`/`info`
+by platform with the macOS 26+ gate; fixture mode remains for tests.
+
+Verified 2026-12-29: `make disk-safety` (29 native tests, Python parity
+cases for refusals, APFS backing, hot-swap identity and fake sysfs) and
+live `list`/`info` output byte-identical to Python on the real `disk4`
+SD card. Linux runs pass in the arm64 container, including the inhibit
+marker lifecycle as root. Zero write calls occur on any refusal path in
+the native tests (alignment/refusal checks precede host I/O).
+
 ## Hardware gate
 
 TOOL-41 is independent of this contract work. A spare 2 GB SD card

@@ -22,6 +22,16 @@ disk-io:
 	"$$XSHT" check xsh/disk/diskio.xsh xsh/disk/tests/diskio_test.xsh; \
 	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
 
+.PHONY: disk-safety
+disk-safety:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-safety; \
+	bootstrap/xsh-products .work/tmp/disk-safety/provenance.json > .work/tmp/disk-safety/products.env; \
+	. .work/tmp/disk-safety/products.env; \
+	"$$XSHT" check xsh/disk/*.xsh xsh/disk/tests/*.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: disk-contract
 disk-contract:
 	@set -eu; \
@@ -29,7 +39,7 @@ disk-contract:
 	mkdir -p .work/tmp/disk-contract; \
 	bootstrap/xsh-products .work/tmp/disk-contract/provenance.json > .work/tmp/disk-contract/products.env; \
 	. .work/tmp/disk-contract/products.env; \
-	"$$XSHT" check xsh/disk/model.xsh xsh/disk/disk.xsh xsh/disk/tests/model_test.xsh; \
+	"$$XSHT" check xsh/disk/*.xsh xsh/disk/tests/*.xsh; \
 	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .); \
 	XSH="$$XSH" uv run python xsh/disk/fixtures/check.py
 
