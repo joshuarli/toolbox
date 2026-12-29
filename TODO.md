@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-55 · P3 · port movies crop detection to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/crop.py
-- **Problem:** cropdetect parsing and crop argument computation are Python; small self-contained slice.
-- **Recommendation:** Port cropdetect parse + argument computation to XSH with native tests over recorded ffmpeg output.
-- **Acceptance:** Native crop tests pass; arguments match Python for fixture streams.
-- **Fix with:** none
-- **Effort:** S
-
 ### TOOL-56 · P3 · port movies mkvtomp4 and publish helpers to XSH
 
 - **Area:** python-exit
