@@ -13,16 +13,6 @@ Next: 68
 - **Fix with:** none
 - **Effort:** M
 
-### TOOL-64 · P1 · fio differential performance matrix incl. write/mixed workloads
-
-- **Area:** disk · native workloads
-- **Where:** src/tool/disk_xsh/workloads.xsh, xsh/disk/tests, docs/disk-xsh.md
-- **Problem:** Reopens TOOL-45 in part. Closure accepted read-benchmark parity on scratch fixtures; no recorded paired differential matrix (native vs pinned fio oracle) for write and 70/30 mixed workloads with CPU/RSS and latency percentiles.
-- **Recommendation:** After integrity correctness passes, run the TOOL-45 acceptance matrix: 5 paired interleaved fio/native runs per comparable workload (seq 1MiB read/write, rand 4KiB read/write, 70/30 mixed) on same direct backend; record median throughput/IOPS ratio, CPU/RSS, p50/p99/p99.9 and clock/noise policy in docs/disk-xsh.md.
-- **Acceptance:** Matrix recorded with >=90% median fio throughput/IOPS per comparable workload or explicit per-workload exceptions with evidence; no speed claims from cached runs.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-65 · P1 · destructive commands must not be presented as qualified until P0 integrity gates pass
 
 - **Area:** disk · integration
