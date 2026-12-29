@@ -1,5 +1,5 @@
-##! Frozen CLI help and usage text, generated from fixtures/help by
-##! fixtures/gen_help.py. Regenerate after any wording change.
+##! Frozen CLI help and usage text. Regenerate from the repository root with
+##! xsh/run xsh/disk/fixtures/gen_help.xsh after any wording change.
 
 ## Full disk help output.
 export const HELP_DISK: Str = "usage: tool disk [-h] {info,scan,bench,qualify,shred} ...\n\nList physical disks, or inspect, scan, benchmark, qualify or shred one.\n\npositional arguments:\n  {info,scan,bench,qualify,shred}\n    info                show identity, geometry, transport and SMART status\n    scan                read every byte without writing and report I/O errors\n    bench               run read-only performance workloads\n    qualify             ERASE a removable or external disk: benchmark, write\n                        and verify its full capacity\n    shred               scramble disk metadata by default (data remains\n                        recoverable)\n\noptions:\n  -h, --help            show this help message and exit\n\nExamples: tool disk Full reference: tool --help.\n"
