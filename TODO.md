@@ -13,17 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-45 · P1 · Implement typed XSH fio-subset workload engine
-
-- **Area:** disk · native workloads
-- **Where:** src/tool/disk/core.py (FioTest, benchmarks, extent planning, run_test), new native workload module
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Implement synchronous depth-one positioned I/O; 1 MiB sequential and 4 KiB random read/write, 70/30 mixed, direct/no-cache semantics, time-based ramp excluded from measurements, seeded aligned random offsets with replacement, finite extents, cancellation, progress, separate read/write counters/latency distributions. Share pure reusable routines upstream where justified, no fio CLI/job parser. Use pinned fio only on scratch fixtures as oracle.
-- **Acceptance:** `disk-workloads` task: deterministic fake-clock/offset tests, exact bytes/operation/error counts, bounds and no writes in scan/bench, real scratch-file and image/loop tests; 5 paired interleaved fio/native runs for each comparable workload after correctness, median >=90% fio throughput/IOPS on same direct backend, report CPU/RSS and p50/p99/p99.9 with noise/clock policy; no speed claims from caches.
-- **Fix with:** none
-- **Effort:** L
-- **Blocked by:** TOOL-43
-
 ### TOOL-46 · P1 · Port full and sampled qualification with persistent verification
 
 - **Area:** disk · integrity

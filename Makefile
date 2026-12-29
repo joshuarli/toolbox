@@ -32,6 +32,16 @@ disk-safety:
 	"$$XSHT" check xsh/disk/*.xsh xsh/disk/tests/*.xsh; \
 	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
 
+.PHONY: disk-workloads
+disk-workloads:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-workloads; \
+	bootstrap/xsh-products .work/tmp/disk-workloads/provenance.json > .work/tmp/disk-workloads/products.env; \
+	. .work/tmp/disk-workloads/products.env; \
+	"$$XSHT" check xsh/disk/workloads.xsh xsh/disk/tests/workloads_test.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: disk-contract
 disk-contract:
 	@set -eu; \

@@ -72,7 +72,7 @@ proc check_deadline(deadline_ns: Int) -> Result[Unit, Error] {
   Ok()
 }
 
-const CHUNK = 65536
+const CHUNK = 1048576
 
 ## Reads up to length bytes at offset. Short results happen only at end
 ## of file on regular files; raw-descriptor reads loop over short reads.
