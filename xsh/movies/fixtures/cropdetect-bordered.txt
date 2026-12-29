@@ -1,0 +1,50 @@
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'tests/movies/fixtures/generated/bordered-720x480.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2mp41
+    encoder         : Lavf63.1.102
+  Duration: 00:00:01.00, start: 0.000000, bitrate: 1039 kb/s
+  Stream #0:0[0x1](und): Video: hevc (Main) (hev1 / 0x31766568), yuv420p(tv, progressive), 720x480, 1011 kb/s, 24 fps, 24 tbr, 12288 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      encoder         : Lavc63.1.102 libx265
+Stream mapping:
+  Stream #0:0 -> #0:0 (hevc (native) -> wrapped_avframe (native))
+Press [q] to stop, [?] for help
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:0 t:0.000000 limit:24.000000 crop=640:360:40:60
+Output #0, null, to 'pipe:':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2mp41
+    encoder         : Lavf63.1.102
+  Stream #0:0(und): Video: wrapped_avframe, yuv420p(tv, progressive), 720x480, q=2-31, 200 kb/s, 24 fps, 24 tbn (default)
+    Metadata:
+      encoder         : Lavc63.1.102 wrapped_avframe
+      handler_name    : VideoHandler
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:512 t:0.041667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:1024 t:0.083333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:1536 t:0.125000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:2048 t:0.166667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:2560 t:0.208333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:3072 t:0.250000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:3584 t:0.291667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:4096 t:0.333333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:4608 t:0.375000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:5120 t:0.416667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:5632 t:0.458333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:6144 t:0.500000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:6656 t:0.541667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:7168 t:0.583333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:7680 t:0.625000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:8192 t:0.666667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:8704 t:0.708333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:9216 t:0.750000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:9728 t:0.791667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:10240 t:0.833333 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:10752 t:0.875000 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:11264 t:0.916667 limit:24.000000 crop=640:360:40:60
+[Parsed_cropdetect_0 @ 0x777f439bc0] x1:40 x2:679 y1:60 y2:419 w:640 h:360 x:40 y:60 pts:11776 t:0.958333 limit:24.000000 crop=640:360:40:60
+[out#0/null @ 0x777f438240] video:10KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=   24 fps=0.0 q=-0.0 Lsize=N/A time=00:00:01.00 bitrate=N/A speed=75.2x elapsed=0:00:00.01    
