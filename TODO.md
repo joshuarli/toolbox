@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-49 · P3 · port disk contract checker to XSH
-
-- **Area:** python-exit
-- **Where:** xsh/disk/fixtures/check.py, scripts/disk_checks.xsh
-- **Problem:** check.py is the last Python file in the disk-contract path; CI disk checks still need a Python interpreter for it despite the native gate.
-- **Recommendation:** Port check.py to check.xsh (manifest entry/parse cases + frozen help drift via captured subprocess output) and invoke it from disk_checks.xsh with the pinned XSH runtime; delete check.py.
-- **Acceptance:** make disk-contract passes with no Python involved; output PASS/FAIL lines unchanged.
-- **Fix with:** none
-- **Effort:** S
-
 ### TOOL-51 · P3 · route top-level help through the XSH entry
 
 - **Area:** python-exit
