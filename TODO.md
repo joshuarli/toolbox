@@ -14,13 +14,3 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-61 · P3 · retire Python packaging and test runner
-
-- **Area:** python-exit
-- **Where:** pyproject.toml, src/tool/cli.py, Makefile
-- **Problem:** After all commands port, Python remains only as launcher and test runner; uv_build wheel entry point is a Python script.
-- **Recommendation:** Make the tool entry an XSH-runtime bootstrap (shell or vendored pattern proven in wheel smoke), replace make test with native suites + contract fixtures, delete src/tool Python package.
-- **Acceptance:** Fresh venv install runs tool disk/movies with no Python interpreter involved; make test-lint equivalents pass.
-- **Fix with:** none
-- **Effort:** L
-
