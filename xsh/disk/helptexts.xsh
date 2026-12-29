@@ -1,0 +1,1 @@
+../../src/tool/disk_xsh/helptexts.xsh

@@ -1,6 +1,6 @@
 # `tool disk`
 
-`disk` lists physical disks and inspects, scans, benchmarks or qualifies one of them. `fio` does the I/O.
+`disk` lists physical disks and inspects, scans, benchmarks or qualifies one of them. A native XSH engine does the I/O; no `fio` binary or Python disk modules are involved.
 
 | Command | Use | Writes to the disk |
 |---|---|---|
@@ -15,7 +15,7 @@
 | `tool disk shred --ata` | Run the drive's ATA Enhanced Security Erase when supported. | **Erases it** |
 | `tool disk shred --overwrite` | Write one zero pass across the full capacity, then verify every byte by reading it back. | **Erases it** |
 
-Requires macOS 26 or newer, or Linux. `scan`, `bench` and `qualify` need `fio` 3.42 or newer (`brew install fio` on macOS, your package manager on Linux). `qualify` and `shred` need root privileges through `sudo` or `doas`; disk inspection, SMART status and erasing use toolbox code and do not call `smartctl` or TestDisk. `shred` also does not call `fio`.
+Requires macOS 26 or newer, or Linux, on arm64 (macOS) or arm64/x86_64 (Linux). The XSH sources ship inside the `tool` package (`src/tool/disk_xsh/` in the repository); the first `tool disk` run downloads the pinned, hash-verified XSH runtime into `~/.cache/tool-xsh/` and reuses it afterwards. `scan`, `bench`, `qualify` and `shred` need root privileges through `sudo` or `doas`: the command starts unprivileged, validates privileges, then re-executes the same XSH entry under `sudo` for raw or destructive work, passing the selected disk's attachment identity and geometry. Disk inspection, SMART status and erasing use toolbox code and do not call `smartctl`, TestDisk or `fio`.
 
 Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<identifier>` on Linux, or omit the disk for an interactive picker. Repeat identifiers to process several disks in one call, for example `tool disk info sdb sdc sdd`: disks run sequentially, every disk is validated before any work starts, and one disk's failure does not stop the others. The interactive picker still selects one disk. Partition identifiers are rejected. `--seconds N` sets the length of each performance workload. `--report PATH` writes a new JSON file with each disk's description and workload results (throughput, IOPS, latency percentiles, error count) under `disks`; an existing file is refused.
 
@@ -56,11 +56,11 @@ Before each workload it checks that:
 - the disk is still eligible
 - no partition, or APFS volume stored on the disk, is mounted
 
-After the performance workloads, `qualify` writes data across the whole device and verifies it with CRC32C. Capacity that is not a multiple of 1 MiB gets a separate `-tail` pass, and a pass fails unless it covered every byte. Each run uses a new random seed, so a disk that silently ignores writes cannot pass on data from an earlier run. Verification continues past bad blocks and prints a line for each. Finally the device's write cache is flushed; a device without that command is noted, not failed.
+After the performance workloads, `qualify` writes data across the whole device and verifies it with CRC32C. Capacity that is not a multiple of 1 MiB gets a separate `-tail` pass, and a pass fails unless it covered every byte. Each run uses a new random seed, so a disk that silently ignores writes cannot pass on data from an earlier run. Verification continues past bad blocks and prints a line for each. Finally the device's write cache is flushed; a device without that command is noted, not failed. On macOS that flush currently always reports not supported (the guarded DKIOCSYNCHRONIZECACHE ioctl is still missing upstream); per-extent write flushes still run, and read-back through the same raw device stays coherent.
 
 `--sampled` trades completeness for time on large disks: the integrity pass writes and verifies about 2% of the capacity in 20 regions spread across the device, including the final region at the very end, instead of every byte. It keeps the benchmarks and the fresh-seed verification, and the output states the sampled percentage, but it is not a full erase and cannot prove unsampled blocks. Small disks (512 MiB or less) are always covered in full. `--verify-only --sampled` re-checks the same sampled regions after a power cycle.
 
-Ctrl-C waits for fio to stop, then exits 130 without a report. An interrupted `qualify` leaves the disk partly overwritten and unmounted.
+Ctrl-C stops the current I/O operation, writes no report and exits 130; a second Ctrl-C exits without waiting. An interrupted `qualify` leaves the disk partly overwritten and unmounted.
 
 I/O and verification errors fail qualification. Performance has no pass grade.
 
@@ -77,4 +77,4 @@ uv run tool disk qualify --verify-only disk4
 
 ## Testing without hardware
 
-`tests/test_disk_image.py` runs the real commands and real fio against an attached macOS disk image. This covers geometry, flushing, corruption, mounts and identity. It does not cover USB bridges, SMART, device-level I/O errors or performance. `tests/test_disk_linux.py` covers the Linux backend against fake sysfs trees; the Linux `qualify` path (unmount, write, flush) itself is not yet exercised against real hardware in tests.
+`make disk-contract` runs the frozen differential fixtures (inventory output, identifier normalization and help text) against the XSH entry. `make disk-io`, `disk-safety`, `disk-workloads`, `disk-integrity` and `disk-shred` run the native XSH suites over scratch files and fake sysfs trees, including scratch-file scan, bench, qualify-integrity and shred executions. Real-hardware qualification remains a manual gate: run `qualify`, power-cycle, then `qualify --verify-only` on attached media.

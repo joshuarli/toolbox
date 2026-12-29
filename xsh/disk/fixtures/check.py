@@ -9,10 +9,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(HERE))
-
-from tool.disk import core  # noqa: E402
 
 
 def check_entry_cases(manifest: dict[str, object], xsh: str) -> list[str]:
@@ -35,31 +31,6 @@ def check_entry_cases(manifest: dict[str, object], xsh: str) -> list[str]:
         else:
             print(f"PASS {name}")
     return failures
-
-
-def check_fio_cases(manifest: dict[str, object]) -> list[str]:
-    import generate as gen
-
-    failures: list[str] = []
-    current = {c["name"]: c for c in gen.build_fio_cases()}
-    for frozen in manifest["fio_cases"]:  # type: ignore[union-attr]
-        name = str(frozen["name"])
-        if current.get(name) != frozen:
-            failures.append(f"fio/{name}: frozen oracle drift")
-        else:
-            print(f"PASS fio/{name}")
-    return failures
-
-
-def check_report_case(manifest: dict[str, object]) -> list[str]:
-    import generate as gen
-
-    frozen = manifest["report_case"]
-    current = gen.build_report_case()
-    if current != frozen:
-        return [f"report-shape: frozen oracle drift: {current!r} != {frozen!r}"]
-    print("PASS report/report-shape")
-    return []
 
 
 def check_help_cases(manifest: dict[str, object]) -> list[str]:
@@ -95,8 +66,6 @@ def main() -> int:
         failures.append("no xsh runtime: set XSH or run via make disk-contract")
     else:
         failures += check_entry_cases(manifest, xsh)
-    failures += check_fio_cases(manifest)
-    failures += check_report_case(manifest)
     failures += check_help_cases(manifest)
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)

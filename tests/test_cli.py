@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 from tool import cli
-from tool.disk import preflight
 
 
 def test_help_avoids_heavy_movie_and_disk_imports() -> None:
@@ -23,10 +22,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.mkvtomp4",
         "tool.movies.prepare",
         "tool.movies.scan_encodes",
-        "tool.disk.core",
-        "tool.disk.linux",
-        "tool.disk.macos",
-        "tool.disk.preflight",
     )
     result = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "tool", "--help"],
@@ -44,32 +39,26 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
 
 
 class CliTests(unittest.TestCase):
-    @patch("tool.disk.run", return_value=7)
-    def test_disk_commands_dispatch_with_their_options(self, run) -> None:
+    @patch("tool.cli._run_disk", return_value=7)
+    def test_disk_commands_dispatch_to_native_entry(self, run_disk) -> None:
         self.assertEqual(cli.main(["disk"]), 7)
-        self.assertIsNone(run.call_args.args[0].disk_command)
+        run_disk.assert_called_with([])
         self.assertEqual(cli.main(["disk", "qualify", "--seconds", "60", "--verify-only", "/dev/disk7"]), 7)
-        args = run.call_args.args[0]
-        self.assertEqual((args.disk_command, args.disk, args.seconds, args.verify_only), ("qualify", ["/dev/disk7"], 60, True))
-        self.assertEqual(cli.main(["disk", "shred", "/dev/sdg"]), 7)
-        args = run.call_args.args[0]
-        self.assertEqual((args.disk_command, args.disk, args.overwrite), ("shred", ["/dev/sdg"], False))
+        run_disk.assert_called_with(["qualify", "--seconds", "60", "--verify-only", "/dev/disk7"])
         self.assertEqual(cli.main(["disk", "shred", "--overwrite", "/dev/sdg"]), 7)
-        self.assertTrue(run.call_args.args[0].overwrite)
-        self.assertEqual(cli.main(["disk", "shred", "--recover", "/dev/sdg"]), 7)
-        self.assertTrue(run.call_args.args[0].recover)
+        run_disk.assert_called_with(["shred", "--overwrite", "/dev/sdg"])
         self.assertEqual(cli.main(["disk", "scan"]), 7)
-        self.assertEqual(run.call_args.args[0].disk, [])
+        run_disk.assert_called_with(["scan"])
 
-    @patch("tool.disk.preflight.run_preflight", side_effect=preflight.PreflightError("old macOS"))
-    def test_preflight_failure_returns_2(self, _preflight_mock) -> None:
+    @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
+    def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             self.assertEqual(cli.main(["disk", "scan", "disk7"]), 2)
         self.assertIn("ERROR", stderr.getvalue())
 
-    @patch("tool.disk.run", side_effect=KeyboardInterrupt)
-    def test_keyboard_interrupt_returns_130(self, _run) -> None:
+    @patch("tool.cli._run_disk", side_effect=KeyboardInterrupt)
+    def test_keyboard_interrupt_returns_130(self, _run_disk_mock) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             self.assertEqual(cli.main(["disk", "scan", "disk7"]), 130)

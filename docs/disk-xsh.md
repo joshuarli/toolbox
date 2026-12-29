@@ -171,10 +171,64 @@ verified at the CDB/validation/state level only. macOS device-cache
 flush reports unsupported until the guarded DKIOCSYNCHRONIZECACHE
 ioctl exists upstream (xsh#1817); Linux uses `blockdev_flush`.
 
+## TOOL-48 production cutover
+
+`tool disk` now dispatches from the thin Python shim in
+`src/tool/cli.py` to the XSH entry in `src/tool/disk_xsh/` (the same
+files symlinked under `xsh/disk/` for development, shipped in the
+wheel as package data). The shim resolves the entry and the pinned
+XSH runtime (hash-verified download into `~/.cache/tool-xsh/` on
+first use, or `TOOL_XSH`/`TOOL_DISK_ENTRY` overrides) and inherits
+stdio, so prompts, progress and Ctrl-C behavior stay in the terminal.
+The top-level `tool --help` listing still comes from an argparse
+registration in `cli.py` kept byte-identical to the frozen fixture;
+disk argument parsing itself lives only in the XSH entry, including
+argparse error shapes (top-level unrecognized-argument errors,
+subcommand usage blocks, mutex and invalid-value messages).
+
+The entry's unprivileged parent validates privileges (`sudo -v` on
+macOS, `sudo`/`doas` probe on Linux), selects and revalidates
+targets, handles confirmations and the interactive picker, unmounts
+and holds the Linux automount-inhibit marker, then spawns itself
+under sudo as a worker bound to the attachment identity and geometry.
+The worker re-derives identity, revalidates before every workload
+and during destructive passes, prints the same banners and result
+lines, and writes per-target partial reports that the parent merges
+into the final JSON. Report schema keys are unchanged except
+`fio_version`, which now reads `"native"`. Intentional output
+divergences: the verify-only header no longer mentions fio, and
+integrity result lines report `n/a` latencies (the native engine
+does not sample per-block latencies for integrity passes) where fio
+reported measured percentiles.
+
+Deleted at cutover: the Python `tool.disk` package (core, backends,
+ATA, shred worker, preflight), the Python disk test files (native
+suites and `make disk-contract` replace them), and the fio fixture
+generator (`xsh/disk/fixtures/generate.py`); frozen entry-case and
+help fixtures remain the differential oracle. CI runs
+`make disk-contract disk-io disk-safety disk-workloads
+disk-integrity disk-shred` on macOS and Linux without fio installed.
+
+Hardware proofs on the attached SD card (`/dev/disk4`, 1.85 GiB):
+native `bench` with a schema-identical report, sampled `qualify`
+PASS including the flush-device-cache note, `--verify-only
+--sampled` PASS against that data, naive `shred` completion through
+the installed shim, and a full-device `qualify` PASS (6m 49s integrity pass over the full 1.85 GiB, exit 0; see TOOL-41). One
+real bug surfaced and was fixed during proofing: the XSH file sync
+path issues an ioctl that raw character devices reject (ENOTTY);
+`diskio.flush` now tolerates that refusal on `/dev/` nodes only,
+while regular-file flush failures still surface. The physical
+power-cycle reinsert step was not performed; verify-only ran against
+the same attachment.
+
 ## Hardware gate
 
-TOOL-41 is independent of this contract work. A spare 2 GB SD card
-(`disk4`, physical, ejectable, SMART not supported) was available for
-read-only `list`/`info` proof on 2026-12-29. `scan`/`bench`/`qualify`
-need a cached sudo credential (`sudo -v`); their physical runs remain
-the TOOL-41 gate and are not claimed by image or fixture evidence.
+TOOL-41 ran on the spare 2 GB SD card (`disk4`, physical, ejectable,
+SMART not supported) during TOOL-48 on 2026-12-29: `list`/`info`
+byte-identical to the Python implementation, native `bench`,
+sampled and full `qualify` PASS (full integrity 6m 49s, exit 0),
+`--verify-only --sampled` PASS against the same attachment, and
+naive `shred` completion. Still open: the physical power-cycle
+reinsert step, ATA erase/recovery on real ATA hardware (the SD
+reader is not an ATA device), and Linux destructive runs against a
+real block device.
