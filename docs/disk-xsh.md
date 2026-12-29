@@ -265,3 +265,27 @@ there; xsh#1816 (positioned raw-fd I/O); the write/mixed fio
 differential matrix (TOOL-64); and the TOOL-41 physical-media
 evidence. Do not promote `qualify`/`shred` as qualified on macOS
 until those gates pass with recorded evidence.
+
+### TOOL-64 fio differential matrix (2026-12-29)
+
+Paired interleaved runs (5 pairs/workload, median) of the native
+workload engine vs a from-source fio 3.42 oracle, same 512 MiB image
+file, `psync`/`iodepth=1`, 3s per run, macOS arm64, buffered (no
+direct) because the pinned runtime rejects the `direct` flag on
+macOS regular files (F_NOCACHE mapping landed upstream in
+laputa-systems/xsh#1823, pending release). Runner:
+`xsh/disk/matrix.xsh` (manual scenario, not in `make test`).
+
+| workload | native iops | fio iops | ratio | native MiB/s | fio MiB/s |
+|---|---|---|---|---|---|
+| seq-read-1m | 11448.0 | 4795.4 | 2.387 | 11447.99 | 4797.00 |
+| rand-read-4k | 77938.3 | 46189.3 | 1.687 | 304.45 | 180.49 |
+| seq-write-1m | 6062.3 | 5486.5 | 1.105 | 6062.27 | 5488.33 |
+| rand-write-4k | 58589.9 | 46471.8 | 1.261 | 228.87 | 181.59 |
+| rand-70r30w-4k | 78197.2 | 46084.6 | 1.697 | 305.46 | 180.08 |
+
+These are page-cache numbers on a regular file: they prove the
+native engine's per-op overhead is at or below fio's on this host
+(all medians ≥90% of fio, in fact ≥110%), not device throughput.
+Device-direct parity (Linux, or macOS after the upstream release)
+remains to be recorded; do not quote these rates as device rates.
