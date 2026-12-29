@@ -42,6 +42,16 @@ disk-workloads:
 	"$$XSHT" check xsh/disk/workloads.xsh xsh/disk/tests/workloads_test.xsh; \
 	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
 
+.PHONY: disk-integrity
+disk-integrity:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-integrity; \
+	bootstrap/xsh-products .work/tmp/disk-integrity/provenance.json > .work/tmp/disk-integrity/products.env; \
+	. .work/tmp/disk-integrity/products.env; \
+	"$$XSHT" check xsh/disk/integrity.xsh xsh/disk/tests/integrity_test.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: disk-contract
 disk-contract:
 	@set -eu; \

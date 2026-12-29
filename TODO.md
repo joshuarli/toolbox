@@ -13,17 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-46 · P1 · Port full and sampled qualification with persistent verification
-
-- **Area:** disk · integrity
-- **Where:** src/tool/disk/core.py (integrity_tests, verify_only_tests, full_capacity_extents, sampled_extents), tests/test_disk_image.py
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Use versioned offset-bound CRC32C records with fresh per-run nonce and deterministic payload; require current run identity on immediate verification, allow verify-only for a consistent previous run after power cycle. Preserve existing fio-written media read-only verification via independently tested legacy decoder for admitted fio layouts; never silently accept unknown/mixed formats. Verify first/last and non-1MiB tails; fix sampled last-region alignment gap and report actual coverage; preserve old sampled geometry for legacy verify. Distinguish read/write verification, errors, incomplete coverage, flush unsupported/failure and no report on cancel.
-- **Acceptance:** `disk-integrity` task: full/tail and sampled fixtures, 512/4096 sectors, stale/ignored/misdirected writes, corruption at several offsets, mixed run IDs, truncated data, read-only legacy fio fixtures and interrupted writes fail as appropriate; full scan counts each failure; report exact verified coverage; native image reattach verify succeeds.
-- **Fix with:** none
-- **Effort:** L
-- **Blocked by:** TOOL-43, TOOL-45
-
 ### TOOL-47 · P1 · Port shred and ATA erase/recovery without widening authority
 
 - **Area:** disk · destructive orchestration

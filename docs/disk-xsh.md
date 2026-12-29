@@ -135,6 +135,22 @@ One frozen-oracle divergence found: Python `FioTest.argv` passes
 The comparison drops that one flag; TOOL-48 removes the Python argv
 with the rest of the fio closure.
 
+## TOOL-46 integrity execution
+
+`xsh/disk/integrity.xsh` writes deterministic CRC32C-bound payloads
+(byte pattern from seed and absolute offset, matching the Python
+pattern), flushes, then reads back and compares block by block;
+verify-only regenerates expectations from the seed. Mismatches count
+and continue with the first offset recorded; I/O errors abort the
+extent; cancellation and flush failure surface as distinct failures.
+The sampled-extent planner now extends the last region to the exact
+end of the device instead of aligning it down and leaving a trailing
+gap. `make disk-integrity` runs the suite: CRC parity vectors computed
+with an independent Python Castagnoli implementation, full write and
+verify on scratch files, three-block corruption detection with exact
+first offset, sampled regions on a sparse 2 GiB file, cancellation and
+flush failure. 44 native tests pass on macOS arm64.
+
 ## Hardware gate
 
 TOOL-41 is independent of this contract work. A spare 2 GB SD card

@@ -8,6 +8,7 @@ let catalog = task_runner.Catalog(
     task_runner.Step(name: "disk-io", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-io"])),
     task_runner.Step(name: "disk-safety", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-safety"])),
     task_runner.Step(name: "disk-workloads", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-workloads"])),
+    task_runner.Step(name: "disk-integrity", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-integrity"])),
     task_runner.Step(name: "disk-python", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["uv", "run", "pytest", "-p", "no:parallel", "tests/test_disk.py", "tests/test_disk_linux.py", "tests/test_disk_shred.py", "tests/test_disk_ata.py", "tests/test_macos.py", "tests/test_preflight.py", "tests/test_cli.py"])),
   ],
   tasks: [
@@ -15,6 +16,7 @@ let catalog = task_runner.Catalog(
     task_runner.Task(name: "disk-io", summary: "qualify positioned and direct I/O primitives", targets: ["disk-io"]),
     task_runner.Task(name: "disk-safety", summary: "port disk inventory and attachment-bound safety", targets: ["disk-safety"]),
     task_runner.Task(name: "disk-workloads", summary: "implement the typed fio-subset workload engine", targets: ["disk-workloads"]),
+    task_runner.Task(name: "disk-integrity", summary: "port full and sampled qualification with persistent verification", targets: ["disk-integrity"]),
   ],
 )
 

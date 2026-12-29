@@ -131,12 +131,15 @@ export pure sampled_extents(total_size: Int, block_size: Int) -> List[NamedExten
   var out: List[NamedExtent] = []
   for index in range(regions) {
     var start = index * stride
+    start -= start % MIB
+    var size = region_size
     if index == regions - 1 {
       start = total_size - region_size
+      start -= start % MIB
+      size = total_size - start
     }
-    start -= start % MIB
-    if start + region_size <= total_size {
-      out += [NamedExtent(suffix: f"-sample{index + 1}", extent: Extent(offset: start, size: region_size, block_size: MIB))]
+    if start + size <= total_size {
+      out += [NamedExtent(suffix: f"-sample{index + 1}", extent: Extent(offset: start, size: size, block_size: MIB))]
     }
   }
   if out.is_empty() {
