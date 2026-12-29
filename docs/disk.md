@@ -13,11 +13,11 @@
 
 Requires macOS 26 or newer, or Linux. Every command except the list and `info` also needs `fio` 3.42 or newer (`brew install fio` on macOS, your package manager on Linux) and root privileges through `sudo` or `doas`.
 
-Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<identifier>` on Linux, or omit the disk for an interactive picker. Partition identifiers are rejected. `--seconds N` sets the length of each performance workload. `--report PATH` writes a new JSON file with the disk description and each workload's throughput, IOPS, latency percentiles and error count; an existing file is refused.
+Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<identifier>` on Linux, or omit the disk for an interactive picker. Repeat identifiers to process several disks in one call, for example `tool disk info sdb sdc sdd`: disks run sequentially, every disk is validated before any work starts, and one disk's failure does not stop the others. The interactive picker still selects one disk. Partition identifiers are rejected. `--seconds N` sets the length of each performance workload. `--report PATH` writes a new JSON file with each disk's description and workload results (throughput, IOPS, latency percentiles, error count) under `disks`; an existing file is refused.
 
 ## Reading a disk
 
-`info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` continues past read errors and fails if it finds any.
+`info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` and `bench` accept `--unmount` to unmount the disk first and leave it unmounted, which gives the cleanest measurements on a freshly plugged-in drive; `qualify` always unmounts. `scan` continues past read errors and fails if it finds any.
 
 Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health. On Linux, `info` reads SMART through `smartctl` when it is installed; without it, or through a bridge that hides it, SMART is likewise reported unavailable.
 
@@ -25,7 +25,7 @@ Most USB bridges do not pass SMART through to macOS. `info` then reports it as u
 
 **`qualify` erases the selected disk. Check the identifier before confirming.**
 
-The target must be a physical, writable, removable or external whole disk, and must not back the running system. Missing or malformed evidence refuses the disk. `qualify` asks for an exact `ERASE <identifier>` (`VERIFY <identifier>` with `--verify-only`), unmounts the disk and leaves it unmounted.
+The target must be a physical, writable, removable or external whole disk, and must not back the running system. Missing or malformed evidence refuses the disk. `qualify` asks for an exact `ERASE <identifier>` (`VERIFY <identifier>` with `--verify-only`) per disk, unmounts the disk and leaves it unmounted; with several disks, all are validated before the first confirmation, and aborting a later confirmation leaves earlier disks already qualified.
 
 Before each workload it checks that:
 

@@ -50,9 +50,9 @@ class CliTests(unittest.TestCase):
         self.assertIsNone(run.call_args.args[0].disk_command)
         self.assertEqual(cli.main(["disk", "qualify", "--seconds", "60", "--verify-only", "/dev/disk7"]), 7)
         args = run.call_args.args[0]
-        self.assertEqual((args.disk_command, args.disk, args.seconds, args.verify_only), ("qualify", "/dev/disk7", 60, True))
+        self.assertEqual((args.disk_command, args.disk, args.seconds, args.verify_only), ("qualify", ["/dev/disk7"], 60, True))
         self.assertEqual(cli.main(["disk", "scan"]), 7)
-        self.assertIsNone(run.call_args.args[0].disk)
+        self.assertEqual(run.call_args.args[0].disk, [])
 
     @patch("tool.disk.preflight.run_preflight", side_effect=preflight.PreflightError("old macOS"))
     def test_preflight_failure_returns_2(self, _preflight_mock) -> None:

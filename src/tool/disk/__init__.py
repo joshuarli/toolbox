@@ -42,9 +42,9 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     for command in (info, scan, bench, qualify):
         command.add_argument(
             "disk",
-            nargs="?",
-            default=None,
-            help="whole disk identifier: disk4, sdb or /dev/sdb (omit for interactive picker)",
+            nargs="*",
+            default=[],
+            help="whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for multiple disks (omit for interactive picker)",
         )
     for command in (bench, qualify):
         command.add_argument(
@@ -52,6 +52,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
             type=int,
             default=30,
             help="seconds per performance workload (default: 30)",
+        )
+    for command in (scan, bench):
+        command.add_argument(
+            "--unmount",
+            action="store_true",
+            help="unmount the disk before running and leave it unmounted (cleanest results; qualify always unmounts)",
         )
     for command in (scan, bench, qualify):
         command.add_argument(

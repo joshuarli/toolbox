@@ -3,9 +3,10 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -441,15 +442,29 @@ def test_errors_and_missing_coverage_fail_even_when_fio_exits_zero():
 class FakeMacOS:
     """Stand-in for ``tool.disk.macos`` whose disk can be swapped or remounted mid-run."""
 
-    def __init__(self) -> None:
-        self.plist = _plist_dict("disk7", Mounted=False, TotalSize=2 * disk.MIB + 512)
+    def __init__(self, identifiers: tuple[str, ...] = ("disk7",)) -> None:
+        self.plists = {
+            "disk0": _plist_dict(
+                "disk0",
+                Internal=True,
+                Ejectable=False,
+                Removable=False,
+                RemovableMedia=False,
+                RemovableMediaOrExternalDevice=False,
+            ),
+            **{
+                identifier: _plist_dict(identifier, Mounted=False, TotalSize=2 * disk.MIB + 512)
+                for identifier in identifiers
+            },
+        }
+        self.plist = self.plists[identifiers[0]]
         self.registry_entry_id = 100
-        self.disk_list: object = [{"DeviceIdentifier": "disk7", "Partitions": []}]
+        self.disk_list: object = [{"DeviceIdentifier": identifier, "Partitions": []} for identifier in identifiers]
         self.launches: list[list[str]] = []
         self.macos = MagicMock()
-        self.macos.physical_list_plist.return_value = {"WholeDisks": ["disk0", "disk7"]}
+        self.macos.physical_list_plist.return_value = {"WholeDisks": ["disk0", *identifiers]}
         self.macos.root_info_plist.return_value = {"DeviceIdentifier": "disk0s1", "ParentWholeDisk": "disk0"}
-        self.macos.disk_info_plist.side_effect = lambda _target: dict(self.plist)
+        self.macos.disk_info_plist.side_effect = lambda target: dict(self.plists[target])
         self.macos.registry_entry_id.side_effect = lambda _target: self.registry_entry_id
         self.macos.disk_list_plist.side_effect = lambda: {"AllDisksAndPartitions": self.disk_list}
         self.macos.flush_device_cache.return_value = True
@@ -517,6 +532,53 @@ class OrchestrationTests(unittest.TestCase):
             self.assertIn("--filename=/dev/rdisk7", command)
         fake.macos.unmount_disk.assert_called_once_with("/dev/disk7")
         fake.macos.flush_device_cache.assert_called_once_with("/dev/rdisk7")
+
+    def test_qualify_multiple_disks_in_one_call(self) -> None:
+        fake = FakeMacOS(("disk7", "disk8"))
+        self.assertEqual(self.drive(fake, "qualify", "disk7", "disk8"), 0)
+        self.assertEqual(len(fake.launches), 14)
+        self.assertEqual(
+            fake.macos.unmount_disk.call_args_list,
+            [call("/dev/disk7"), call("/dev/disk8")],
+        )
+        self.assertEqual(fake.macos.flush_device_cache.call_count, 2)
+
+    def test_multi_disk_scan_continues_after_a_disk_fails(self) -> None:
+        fake = FakeMacOS(("disk7", "disk8"))
+        self.assertEqual(self.drive(fake, "scan", "disk7", "disk8", fail_at=0), 1)
+        self.assertEqual(len(fake.launches), 4)
+
+    def test_duplicate_disk_is_refused_before_any_work(self) -> None:
+        fake = FakeMacOS()
+        self.assertEqual(self.drive(fake, "scan", "disk7", "disk7"), 2)
+        self.assertEqual(fake.launches, [])
+
+    def test_ineligible_later_disk_blocks_the_whole_qualify(self) -> None:
+        fake = FakeMacOS()
+        self.assertEqual(self.drive(fake, "qualify", "disk7", "disk0"), 2)
+        self.assertEqual(fake.launches, [])
+        fake.macos.unmount_disk.assert_not_called()
+
+    def test_report_covers_multiple_disks(self) -> None:
+        fake = FakeMacOS(("disk7", "disk8"))
+        with tempfile.TemporaryDirectory() as scratch:
+            report = Path(scratch) / "report.json"
+            self.assertEqual(self.drive(fake, "scan", "--report", str(report), "disk7", "disk8"), 0)
+            document = json.loads(report.read_text())
+        self.assertTrue(document["passed"])
+        self.assertEqual([entry["disk"]["identifier"] for entry in document["disks"]], ["disk7", "disk8"])
+
+    def test_unmount_flag_unmounts_before_a_read_only_suite(self) -> None:
+        fake = FakeMacOS()
+        fake.mount_partition()
+        fake.macos.unmount_disk.side_effect = lambda _node: setattr(
+            fake, "disk_list", [{"DeviceIdentifier": "disk7", "Partitions": []}]
+        )
+        self.assertEqual(self.drive(fake, "bench", "--unmount", "disk7"), 0)
+        fake.macos.unmount_disk.assert_called_once_with("/dev/disk7")
+        self.assertTrue(fake.launches)
+        for launch in fake.launches:
+            self.assertIn("--readonly", launch)
 
     def test_verify_only_never_writes(self) -> None:
         fake = FakeMacOS()

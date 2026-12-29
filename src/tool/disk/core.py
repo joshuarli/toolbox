@@ -387,22 +387,37 @@ def prompt_for_disk(
         output_fn(f"Enter a number 1-{last} or q to quit.")
 
 
-def select_target(disk: str | None, require: Callable[[DiskInfo], None]) -> Target:
-    """Resolve an argument or an interactive choice to an eligible attached disk."""
-    if disk is None:
+def select_targets(disks: Sequence[str], require: Callable[[DiskInfo], None]) -> list[Target]:
+    """Resolve arguments or an interactive choice to eligible attached disks.
+
+    Every named disk is validated before any is returned, so a multi-disk
+    run never starts work on an earlier disk while a later one is ineligible.
+    The interactive picker still selects exactly one disk.
+    """
+    identifiers: list[str] = []
+    if not disks:
         if not sys.stdin.isatty():
             raise DiskError("no disk specified and stdin is not interactive; pass a disk identifier explicitly")
         eligible = [info for info in physical_disk_infos() if refusal(info, require) is None]
-        identifier = prompt_for_disk(eligible).identifier
+        identifiers = [prompt_for_disk(eligible).identifier]
     else:
-        try:
-            identifier = normalize_disk(disk)
-        except ValueError as exc:
-            raise DiskError(str(exc)) from exc
-    registry_entry_id = backend.registry_entry_id(identifier)
-    info = disk_info(identifier)
-    require(info)
-    return Target(info, registry_entry_id)
+        seen: set[str] = set()
+        for disk in disks:
+            try:
+                identifier = normalize_disk(disk)
+            except ValueError as exc:
+                raise DiskError(str(exc)) from exc
+            if identifier in seen:
+                raise DiskError(f"duplicate disk: {identifier}")
+            seen.add(identifier)
+            identifiers.append(identifier)
+    targets: list[Target] = []
+    for identifier in identifiers:
+        registry_entry_id = backend.registry_entry_id(identifier)
+        info = disk_info(identifier)
+        require(info)
+        targets.append(Target(info, registry_entry_id))
+    return targets
 
 
 def format_size(size: int) -> str:
@@ -577,10 +592,10 @@ def revalidate_erasable(expected: Target) -> None:
     require_erasable(_same_disk(expected))
 
 
-def revalidate_unmounted(expected: Target) -> None:
+def _revalidate_unmounted(expected: Target, require: Callable[[DiskInfo], None]) -> None:
     """Prove the same eligible, unmounted disk before raw access."""
     current = _same_disk(expected)
-    require_erasable(current)
+    require(current)
     if current.mounted is not False:
         raise SafetyError(f"{current.identifier} is not proven unmounted; refusing raw access")
     mounted = mounted_volumes(current.identifier)
@@ -588,6 +603,10 @@ def revalidate_unmounted(expected: Target) -> None:
         raise SafetyError(
             f"{current.identifier} has mounted volumes ({', '.join(mounted)}); refusing raw access"
         )
+
+
+def revalidate_unmounted(expected: Target) -> None:
+    _revalidate_unmounted(expected, require_erasable)
 
 
 def _number(data: Mapping[object, object], key: str) -> float:
@@ -750,18 +769,23 @@ def check_report_path(path: Path | None) -> None:
 def write_report(
     path: Path,
     command: str,
-    target: Target,
+    entries: Sequence[tuple[Target, Sequence[TestResult]]],
     environment: preflight.PreflightInfo,
-    results: Sequence[TestResult],
 ) -> None:
     document = {
         "command": command,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "fio_version": environment.fio_version,
         "platform": environment.platform,
-        "disk": asdict(target.info),
-        "passed": all(result.passed for result in results),
-        "results": [{**asdict(result), "passed": result.passed} for result in results],
+        "passed": all(result.passed for _target, results in entries for result in results),
+        "disks": [
+            {
+                "disk": asdict(target.info),
+                "passed": all(result.passed for result in results),
+                "results": [{**asdict(result), "passed": result.passed} for result in results],
+            }
+            for target, results in entries
+        ],
     }
     text = json.dumps(document, indent=2) + "\n"
     try:
@@ -777,20 +801,12 @@ def write_report(
     print(f"\nReport: {path}")
 
 
-def _finish(
-    args: argparse.Namespace,
-    command: str,
-    target: Target,
-    environment: preflight.PreflightInfo,
-    results: Sequence[TestResult],
-) -> bool:
+def _finish(target: Target, results: Sequence[TestResult]) -> bool:
     passed = all(result.passed for result in results)
-    print(f"\n{' SUMMARY ':=^72}\n")
+    print(f"\n{' SUMMARY ' + target.info.identifier + ' ':=^72}\n")
     for result in results:
         print(format_result(result))
-    print(f"\nOVERALL: {'PASS' if passed else 'FAIL'}")
-    if args.report is not None:
-        write_report(args.report, command, target, environment, results)
+    print(f"\nOVERALL ({target.info.identifier}): {'PASS' if passed else 'FAIL'}")
     return passed
 
 
@@ -810,23 +826,38 @@ def list_disks(_args: argparse.Namespace) -> int:
 
 def show_info(args: argparse.Namespace) -> int:
     preflight.check_platform()
-    info = select_target(args.disk, require_readable).info
-    print_disk(info)
-    reason = refusal(info, require_erasable)
-    print(f"qualify:    {'eligible (erases the disk)' if reason is None else reason}")
+    for target in select_targets(args.disk, require_readable):
+        info = target.info
+        print_disk(info)
+        reason = refusal(info, require_erasable)
+        print(f"qualify:    {'eligible (erases the disk)' if reason is None else reason}")
+        print()
     return 0
 
 
 def _run_read_only(args: argparse.Namespace, command: str, tests: Callable[[DiskInfo], list[FioTest]]) -> int:
     environment = preflight.run_preflight()
     check_report_path(args.report)
-    target = select_target(args.disk, require_readable)
-    print_disk(target.info)
-    print("\nREAD ONLY: nothing is written, and mounted volumes stay mounted.")
-    results = execute_suite(
-        target, environment.fio_path, tests(target.info), revalidate_readable, keep_going=True
-    )
-    return 0 if _finish(args, command, target, environment, results) else 1
+    targets = select_targets(args.disk, require_readable)
+    entries: list[tuple[Target, list[TestResult]]] = []
+    for target in targets:
+        print_disk(target.info)
+        if args.unmount:
+            print("\nREAD ONLY: nothing is written. The disk is unmounted first and left unmounted.")
+            backend.unmount_disk(target.info.device_node)
+
+            def revalidate(current: Target) -> None:
+                _revalidate_unmounted(current, require_readable)
+        else:
+            print("\nREAD ONLY: nothing is written, and mounted volumes stay mounted.")
+            revalidate = revalidate_readable
+        results = execute_suite(target, environment.fio_path, tests(target.info), revalidate, keep_going=True)
+        entries.append((target, results))
+        _finish(target, results)
+    passed = all(result.passed for _target, results in entries for result in results)
+    if args.report is not None:
+        write_report(args.report, command, entries, environment)
+    return 0 if passed else 1
 
 
 def scan(args: argparse.Namespace) -> int:
@@ -838,12 +869,12 @@ def bench(args: argparse.Namespace) -> int:
     return _run_read_only(args, "bench", lambda _info: read_benchmarks(args.seconds))
 
 
-def qualify(args: argparse.Namespace) -> int:
-    verify_only = bool(args.verify_only)
-    _require_positive_seconds(args.seconds)
-    environment = preflight.run_preflight()
-    check_report_path(args.report)
-    target = select_target(args.disk, require_erasable)
+def _qualify_one(
+    target: Target,
+    args: argparse.Namespace,
+    environment: preflight.PreflightInfo,
+    verify_only: bool,
+) -> list[TestResult]:
     info = target.info
     print_disk(info)
     if verify_only:
@@ -866,8 +897,7 @@ def qualify(args: argparse.Namespace) -> int:
     if not verify_only and all(result.passed for result in results):
         results.append(flush_target(target))
 
-    command = "qualify --verify-only" if verify_only else "qualify"
-    passed = _finish(args, command, target, environment, results)
+    passed = _finish(target, results)
     if not passed:
         print("Do not trust this disk.")
     print("Performance is not graded. The disk is left unmounted.")
@@ -875,6 +905,23 @@ def qualify(args: argparse.Namespace) -> int:
         print("\nTo check that the data survives a power cycle:")
         for line in backend.reinsert_instructions(info):
             print(f"  {line}")
+    return results
+
+
+def qualify(args: argparse.Namespace) -> int:
+    verify_only = bool(args.verify_only)
+    _require_positive_seconds(args.seconds)
+    environment = preflight.run_preflight()
+    check_report_path(args.report)
+    targets = select_targets(args.disk, require_erasable)
+    entries: list[tuple[Target, list[TestResult]]] = []
+    for target in targets:
+        results = _qualify_one(target, args, environment, verify_only)
+        entries.append((target, results))
+    passed = all(result.passed for _target, results in entries for result in results)
+    if args.report is not None:
+        command = "qualify --verify-only" if verify_only else "qualify"
+        write_report(args.report, command, entries, environment)
     return 0 if passed else 1
 
 
