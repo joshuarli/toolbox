@@ -146,4 +146,33 @@ def test_naive_random_writes_and_flush(tmp_path: Path, flush_error: bool, capsys
     assert path.read_bytes() == b"r" * size
     flush.assert_called_once_with(str(path))
     assert status == (2 if flush_error else 0)
-    assert ("NAIVE SHRED COMPLETE" in capsys.readouterr().out) != flush_error
+    output = capsys.readouterr()
+    assert ("NAIVE SHRED COMPLETE" in output.out) != flush_error
+    if flush_error:
+        assert "device cache flush failed after all 8192 bytes were submitted" in output.err
+
+
+@pytest.mark.parametrize(("operation", "detail"), [
+    ("pwrite", "write starting at byte 0"),
+    ("fsync", "fsync failed after all 8192 bytes were submitted"),
+])
+def test_naive_remote_io_error_identifies_stage(
+    tmp_path: Path, operation: str, detail: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "image"
+    path.write_bytes(bytes(8192))
+    with (
+        patch.object(core, "disk_info") as disk_info,
+        patch.object(core, "revalidate_unmounted"),
+        patch.object(core.backend, "partition_ranges", return_value=[]),
+        patch.object(core.backend, "flush_device_cache") as flush,
+        patch.object(os, operation, side_effect=OSError(121, "Remote I/O error")),
+    ):
+        info = disk_info.return_value
+        info.raw_node, info.total_size, info.block_size = str(path), 8192, 512
+        assert shred_worker.run("sdg", "42", str(path), "8192", "512", "naive") == 2
+    flush.assert_not_called()
+    output = capsys.readouterr()
+    assert detail in output.err
+    assert "Remote I/O error" in output.err
+    assert "NAIVE SHRED COMPLETE" not in output.out

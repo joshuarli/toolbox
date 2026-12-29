@@ -243,11 +243,28 @@ def run(
                         revalidate()
                         next_check = written + REVALIDATE_BYTES
                     length = min(chunk, end - offset)
-                    _write_all(fd, memoryview(os.urandom(length)), offset)
+                    data = memoryview(os.urandom(length))
+                    try:
+                        _write_all(fd, data, offset)
+                    except OSError as exc:
+                        raise core.DiskError(f"write starting at byte {offset} ({length} bytes) failed: {exc}") from exc
                     written += length
-            os.fsync(fd)
+            try:
+                os.fsync(fd)
+            except OSError as exc:
+                raise core.DiskError(
+                    f"fsync failed after all {written} bytes were submitted. "
+                    f"Persistence is unconfirmed: {exc}"
+                ) from exc
             revalidate()
-            if not core.backend.flush_device_cache(raw_node):
+            try:
+                flushed = core.backend.flush_device_cache(raw_node)
+            except (OSError, core.DiskError) as exc:
+                raise core.DiskError(
+                    f"device cache flush failed after all {written} bytes were submitted. "
+                    f"Persistence is unconfirmed: {exc}"
+                ) from exc
+            if not flushed:
                 print("NOTE: the device does not support a cache flush.")
             print(f"NAIVE SHRED COMPLETE: wrote {written} of {expected_size} bytes. Data may be recoverable.")
             return 0
