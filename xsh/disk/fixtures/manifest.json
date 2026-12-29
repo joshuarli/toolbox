@@ -583,5 +583,96 @@
       "qualify": "help/qualify.txt",
       "shred": "help/shred.txt"
     }
-  }
+  },
+  "parse_cases": [
+    {
+      "name": "parse-unknown-subcommand",
+      "args": [
+        "bogus"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool disk [-h] {info,scan,bench,qualify,shred} ...\ntool disk: error: argument disk_command: invalid choice: 'bogus' (choose from 'info', 'scan', 'bench', 'qualify', 'shred')\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-unknown-flag",
+      "args": [
+        "scan",
+        "--bogus",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool [-h] {disk,movies} ...\ntool: error: unrecognized arguments: --bogus\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-bad-seconds",
+      "args": [
+        "bench",
+        "--seconds",
+        "abc",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool disk bench [-h] [--seconds SECONDS] [--unmount] [--report REPORT]\n                       [disk ...]\ntool disk bench: error: argument --seconds: invalid int value: 'abc'\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-missing-value",
+      "args": [
+        "scan",
+        "--report"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool disk scan [-h] [--unmount] [--report REPORT] [disk ...]\ntool disk scan: error: argument --report: expected one argument\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-mutex",
+      "args": [
+        "shred",
+        "--ata",
+        "--naive",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool disk shred [-h] [--naive | --ata | --overwrite | --multi-pass |\n                       --crypto-erase | --recover]\n                       [disk ...]\ntool disk shred: error: argument --naive: not allowed with argument --ata\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-zero-seconds",
+      "args": [
+        "bench",
+        "--seconds",
+        "0",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: --seconds must be > 0\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-bool-value",
+      "args": [
+        "scan",
+        "--unmount=yes",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "usage: tool disk scan [-h] [--unmount] [--report REPORT] [disk ...]\ntool disk scan: error: argument --unmount: ignored explicit argument 'yes'\n",
+      "expected_exit": 2
+    },
+    {
+      "name": "parse-abbrev-seconds",
+      "args": [
+        "bench",
+        "--sec",
+        "0",
+        "disk4"
+      ],
+      "expected_stdout": "",
+      "expected_stderr": "ERROR: --seconds must be > 0\n",
+      "expected_exit": 2
+    }
+  ]
 }

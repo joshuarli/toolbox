@@ -75,7 +75,7 @@ test test_deadline_cancels_before_transfer { |ctx|
 test test_seek_and_flush_failures_surface { |ctx|
   let nullh = diskio.open_raw(p"/dev/null", writable: false, direct: false)?
   assert diskio.read_at(nullh, 0, 512)?.len() == 0
-  assert diskio.flush(nullh, p"/dev/null") is Err(_)
+  assert diskio.flush(nullh, p"/nonexistent-tool-disk-flush-target") is Err(_)
   diskio.close(nullh)?
 }
 
@@ -110,4 +110,26 @@ test test_direct_open_platform_behavior { |ctx|
       assert e.message != ""
     }
   }
+}
+
+test test_flush_tolerates_device_sync_unsupported { |ctx|
+  let dir = test.temp_dir(ctx, name: "flush-dev")?
+  let path = dir / "data.bin"
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let _ = diskio.write_at(h, 0, bytes.zero(512)?)?
+  match diskio.flush(h, path) {
+    Ok(_) => {}
+    Err(e) => {
+      fail f"regular-file flush failed: {e.message}"
+    }
+  }
+  diskio.close(h)?
+  let devnull = diskio.open_raw(p"/dev/null", writable: true, direct: false)?
+  match diskio.flush(devnull, p"/dev/null") {
+    Ok(_) => {}
+    Err(e) => {
+      fail f"device flush should be tolerated: {e.message}"
+    }
+  }
+  diskio.close(devnull)?
 }

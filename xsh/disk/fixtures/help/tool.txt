@@ -24,9 +24,9 @@ arguments and options:
 
 usage: tool disk scan [--unmount] [--report REPORT] [disk ...]
 
-Read every byte without writing and report I/O errors. Ctrl-C stops after fio
-finishes its current I/O, writes no report and exits 130; a second Ctrl-C
-exits without waiting.
+Read every byte without writing and report I/O errors. Ctrl-C stops after the
+current I/O operation, writes no report and exits 130; a second Ctrl-C exits
+without waiting.
 
 arguments and options:
   disk             whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
@@ -40,8 +40,8 @@ arguments and options:
 usage: tool disk bench [--seconds SECONDS] [--unmount] [--report REPORT]
                        [disk ...]
 
-Run read-only performance workloads. Ctrl-C stops after fio finishes its
-current I/O, writes no report and exits 130; a second Ctrl-C exits without
+Run read-only performance workloads. Ctrl-C stops after the current I/O
+operation, writes no report and exits 130; a second Ctrl-C exits without
 waiting.
 
 arguments and options:
@@ -59,9 +59,9 @@ usage: tool disk qualify [--seconds SECONDS] [--report REPORT] [--verify-only]
                          [disk ...]
 
 ERASE a removable or external disk: benchmark, write and verify its full
-capacity. Ctrl-C stops after fio finishes its current I/O, writes no report
-and exits 130; a second Ctrl-C exits without waiting. An interrupted run
-leaves the disk partly overwritten and unmounted.
+capacity. Ctrl-C stops after the current I/O operation, writes no report and
+exits 130; a second Ctrl-C exits without waiting. An interrupted run leaves
+the disk partly overwritten and unmounted.
 
 arguments and options:
   disk               whole disk identifier(s): disk4, sdb or /dev/sdb; repeat
@@ -82,7 +82,9 @@ usage: tool disk shred [--naive | --ata | --overwrite | --multi-pass |
 Naive mode destroys partition maps and scatters random writes. Data remains
 recoverable. Use --overwrite for a slower host zero pass and complete read-
 back. An interrupted device erase may leave ATA Security enabled; --recover
-clears only toolbox's temporary password.
+clears only toolbox's temporary password. Ctrl-C stops after the current I/O
+operation, writes no report and exits 130; a second Ctrl-C exits without
+waiting.
 
 arguments and options:
   disk            whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for

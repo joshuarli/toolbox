@@ -12,4 +12,4 @@ select_cache
 parse_lock "$here/xsh-runtime.lock"
 [ -n "$runtime_url" ] || fail "no XSH runtime pinned for $target"
 acquire_runtime "$cache"
-exec "$runtime_product" "$script" -- "$@"
+TOOL_XSH="$runtime_product" exec "$runtime_product" "$script" -- "$@"

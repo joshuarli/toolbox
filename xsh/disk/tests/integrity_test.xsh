@@ -110,7 +110,7 @@ test test_flush_failure_surfaces { |ctx|
   path.write(bytes.zero(4096)?)?
   let h = diskio.open_raw(path, writable: true, direct: false)?
   let extents = [workloads.NamedExtent(suffix: "", extent: workloads.Extent(offset: 0, size: 4096, block_size: 512))]
-  let result = integrity.run_suite(h, p"/dev/null", "full-integrity", extents, 42, false, 512)?
+  let result = integrity.run_suite(h, dir / "missing.bin", "full-integrity", extents, 42, false, 512)?
   assert result.failure != null
   assert "flush" in (result.failure ?? "")
   diskio.close(h)?
