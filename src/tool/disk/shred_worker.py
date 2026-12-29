@@ -74,6 +74,16 @@ def _naive_ranges(size: int, block: int, partitions: Sequence[tuple[int, int]]) 
     return merged
 
 
+def _flush_warning(written: int, operation: str, error: Exception) -> int:
+    print(
+        f"All planned writes were submitted ({written:,} bytes). "
+        "We couldn't confirm the changes were saved.\n"
+        f"Warning: {operation} failed ({error}).",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def _progress(label: str, completed: int, total: int) -> None:
     print(f"\r{label}: {completed / total:5.1%}", end="", flush=True)
     if completed == total:
@@ -252,18 +262,12 @@ def run(
             try:
                 os.fsync(fd)
             except OSError as exc:
-                raise core.DiskError(
-                    f"fsync failed after all {written} bytes were submitted. "
-                    f"Persistence is unconfirmed: {exc}"
-                ) from exc
+                return _flush_warning(written, "fsync", exc)
             revalidate()
             try:
                 flushed = core.backend.flush_device_cache(raw_node)
             except (OSError, core.DiskError) as exc:
-                raise core.DiskError(
-                    f"device cache flush failed after all {written} bytes were submitted. "
-                    f"Persistence is unconfirmed: {exc}"
-                ) from exc
+                return _flush_warning(written, "device cache flush", exc)
             if not flushed:
                 print("NOTE: the device does not support a cache flush.")
             print(f"NAIVE SHRED COMPLETE: wrote {written} of {expected_size} bytes. Data may be recoverable.")

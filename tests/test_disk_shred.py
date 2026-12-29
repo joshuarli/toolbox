@@ -78,7 +78,10 @@ def test_unimplemented_modes_refuse_before_disk_selection(mode: str) -> None:
     (["--ata"], ["probe", "erase"]),
     (["--overwrite"], ["overwrite"]),
 ])
-def test_shred_requires_confirmation_and_unmount(flags: list[str], modes: list[str]) -> None:
+@pytest.mark.parametrize("status", [0, 2])
+def test_shred_requires_confirmation_and_unmount(
+    flags: list[str], modes: list[str], status: int, capsys: pytest.CaptureFixture[str],
+) -> None:
     from tool import cli
 
     with (
@@ -93,8 +96,10 @@ def test_shred_requires_confirmation_and_unmount(flags: list[str], modes: list[s
         target = select.return_value
         target.info.identifier = "sdg"
         select.return_value = [target]
-        backend.run_privileged.return_value = 0
-        assert cli.main(["disk", "shred", *flags, "/dev/sdg"]) == 0
+        backend.run_privileged.side_effect = [0] * (len(modes) - 1) + [status]
+        assert cli.main(["disk", "shred", *flags, "/dev/sdg"]) == (1 if status else 0)
+        if status:
+            assert capsys.readouterr().err.strip() == "sdg remains unmounted (exit status 2)."
         confirm.assert_called_once_with("sdg")
         backend.unmount_disk.assert_called_once_with(target.info.device_node)
         unmounted.assert_called_once_with(target)
@@ -149,15 +154,17 @@ def test_naive_random_writes_and_flush(tmp_path: Path, flush_error: bool, capsys
     output = capsys.readouterr()
     assert ("NAIVE SHRED COMPLETE" in output.out) != flush_error
     if flush_error:
-        assert "device cache flush failed after all 8192 bytes were submitted" in output.err
+        assert "All planned writes were submitted (8,192 bytes)" in output.err
+        assert "Warning: device cache flush failed" in output.err
+        assert "couldn't confirm the changes were saved" in output.err
 
 
-@pytest.mark.parametrize(("operation", "detail"), [
-    ("pwrite", "write starting at byte 0"),
-    ("fsync", "fsync failed after all 8192 bytes were submitted"),
+@pytest.mark.parametrize(("operation", "detail", "submitted"), [
+    ("pwrite", "write starting at byte 0", False),
+    ("fsync", "Warning: fsync failed", True),
 ])
 def test_naive_remote_io_error_identifies_stage(
-    tmp_path: Path, operation: str, detail: str, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, operation: str, detail: str, submitted: bool, capsys: pytest.CaptureFixture[str],
 ) -> None:
     path = tmp_path / "image"
     path.write_bytes(bytes(8192))
@@ -174,5 +181,6 @@ def test_naive_remote_io_error_identifies_stage(
     flush.assert_not_called()
     output = capsys.readouterr()
     assert detail in output.err
+    assert ("All planned writes were submitted" in output.err) == submitted
     assert "Remote I/O error" in output.err
     assert "NAIVE SHRED COMPLETE" not in output.out

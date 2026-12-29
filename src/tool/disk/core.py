@@ -1140,10 +1140,11 @@ def shred(args: argparse.Namespace) -> int:
                 mode.value,
             ]
             status = backend.run_privileged(worker)
-        print("The disk is left unmounted.")
         if status != 0:
-            print("The requested disk erase action did not finish successfully; do not trust this disk.", file=sys.stderr)
+            print(f"{info.identifier} remains unmounted (exit status {status}).", file=sys.stderr)
             failed = True
+        else:
+            print("The disk is left unmounted.")
     return 1 if failed else 0
 
 
