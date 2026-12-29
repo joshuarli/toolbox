@@ -204,6 +204,93 @@ export pure parse_header(data: Bytes, extent: workloads.Extent) -> Result[Header
   Ok(HeaderInfo(nonce: data[52..52 + NONCE_LEN], block_size: block_size, extent_offset: extent_offset, extent_size: extent_size, block_count: block_count))
 }
 
+const FIO_HDR_LEN = 52
+
+pure fio_crc32c(data: Bytes) -> Int {
+  4294967295 - hash.crc32c(data)
+}
+
+pure has_fio_magic(data: Bytes) -> Bool {
+  data.len() >= 3 and (data.byte_at(0) ?? -1) == 202 and (data.byte_at(1) ?? -1) == 172 and (data.byte_at(2) ?? -1) == 129 and ((data.byte_at(3) ?? -1) == 5 or (data.byte_at(3) ?? -1) == 6)
+}
+
+## Full validation of one legacy fio block read at expected_offset.
+export pure check_fio_block(data: Bytes, expected_offset: Int) -> Bool {
+  if data.len() < FIO_HDR_LEN or !has_fio_magic(data) {
+    return false
+  }
+  if get_u32(data, 4) != data.len() {
+    return false
+  }
+  if get_u64(data, 16) != expected_offset {
+    return false
+  }
+  if fio_crc32c(data[..44]) != get_u32(data, 44) {
+    return false
+  }
+  fio_crc32c(data[FIO_HDR_LEN..]) == get_u32(data, 48)
+}
+
+proc run_extent_legacy_fio(h: diskio.DiskHandle, name: Str, extent: workloads.Extent, align: Int, deadline_ns: Int, progress_blocks: Int) -> Result[ExtentIntegrity, Error] {
+  let start_ns = time.monotonic()?
+  var read_bytes = 0
+  var blocks = 0
+  var io_errors = 0
+  var mismatches = 0
+  var first_mismatch = -1
+  var failure: Str? = null
+  var cancelled = false
+  var offset = extent.offset
+  let end = extent.offset + extent.size
+  while offset < end and failure == null and !cancelled {
+    if deadline_ns != 0 and time.monotonic()? >= deadline_ns {
+      cancelled = true
+    } else {
+      var take = extent.block_size
+      if offset + take > end {
+        take = end - offset
+      }
+      match diskio.read_at(h, offset, take, alignment: align, deadline_ns: deadline_ns) {
+        Ok(data) => {
+          read_bytes += take
+          blocks += 1
+          if data.len() != take {
+            io_errors += 1
+            failure = f"short read at offset {offset}"
+          } else if !check_fio_block(data, offset) {
+            mismatches += 1
+            if first_mismatch < 0 {
+              first_mismatch = offset
+            }
+          } else if progress_blocks > 0 and blocks % progress_blocks == 0 {
+            eprint f"{name}: {read_bytes} bytes verified"
+          }
+          offset += take
+        }
+        Err(e) => {
+          io_errors += 1
+          failure = e.message
+        }
+      }
+    }
+  }
+  if cancelled {
+    failure = "cancelled"
+  }
+  let finish_ns = time.monotonic()?
+  Ok(ExtentIntegrity(
+    name: name,
+    write_bytes: 0,
+    read_bytes: read_bytes,
+    blocks: blocks,
+    io_errors: io_errors,
+    mismatches: mismatches,
+    first_mismatch_offset: first_mismatch,
+    elapsed_ns: finish_ns - start_ns,
+    failure: failure,
+  ))
+}
+
 proc flush_or_failure(h: diskio.DiskHandle, path: Path, phase: Str) -> Str? {
   match diskio.flush(h, path) {
     diskio.Confirmed => null,
@@ -293,6 +380,9 @@ proc run_extent(h: diskio.DiskHandle, path: Path, name: Str, extent: workloads.E
                 active_nonce = info.nonce
               }
               Err(e) => {
+                if has_fio_magic(header_data) {
+                  return run_extent_legacy_fio(h, name, extent, align, deadline_ns, progress_blocks)
+                }
                 failure = e.message
               }
             }
