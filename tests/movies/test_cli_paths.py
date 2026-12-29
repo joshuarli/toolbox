@@ -41,10 +41,19 @@ def test_cli_help_registers_expected_subcommands():
         "mkvtomp4",
         "loudnorm",
         "scan",
-        "merge-srt",
         "generate-library",
     ):
         assert command in result.stdout
+
+    merge_page = subprocess.run(
+        [sys.executable, "-m", "tool", "movies", "merge-srt", "--help"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert merge_page.returncode == 0
+    assert merge_page.stdout.startswith("usage: tool movies merge-srt")
 
 
 def test_no_module_level_cli_duplicates():

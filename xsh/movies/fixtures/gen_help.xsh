@@ -1,18 +1,23 @@
 ##! Generate the packaged movies command's help from the frozen CLI fixtures.
 cli main() {
   let fixtures = p"xsh/movies/fixtures/help"
-  let text = (fixtures / "scan.txt").read_text()?
-  let usage = text.split("\n\n")[0]
   var lines = [
     "##! Frozen CLI help and usage text. Regenerate from the repository root with",
     "##! xsh/run xsh/movies/fixtures/gen_help.xsh after any wording change.",
     "",
-    "## Full scan help output.",
-    f"export const HELP_SCAN: Str = {json.encode(text)?}",
-    "",
-    "## Usage block for scan errors.",
-    f"export const USAGE_SCAN: Str = {json.encode(usage)?}",
-    "",
   ]
+  for name in ["scan", "merge-srt"] {
+    let text = (fixtures / f"{name}.txt").read_text()?
+    let usage = text.split("\n\n")[0]
+    let const_name = name.split("-").join(separator: "_").upper()
+    lines += [
+      f"## Full {name} help output.",
+      f"export const HELP_{const_name}: Str = {json.encode(text)?}",
+      "",
+      f"## Usage block for {name} errors.",
+      f"export const USAGE_{const_name}: Str = {json.encode(usage)?}",
+      "",
+    ]
+  }
   p"src/tool/movies_xsh/helptexts.xsh".write_atomic(lines.join("\n"))
 }

@@ -324,6 +324,16 @@ export pure subtitle_streams(info: ProbeInfo) -> List[ProbeStream] {
   out
 }
 
+## Whether a video codec can be decoded by AVFoundation.
+export pure avfoundation_decodable(codec_name: Str) -> Bool {
+  match codec_name {
+    "h264" => true,
+    "hevc" => true,
+    "mpeg4" => true,
+    else => false,
+  }
+}
+
 ## First video value, if any.
 export pure first_video(info: ProbeInfo) -> ProbeStream? {
   let videos = video_streams(info)

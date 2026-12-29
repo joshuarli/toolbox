@@ -18,7 +18,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.generate_movie_library",
         "tool.movies.verified_movie",
         "tool.movies.loudnorm",
-        "tool.movies.merge_srt",
         "tool.movies.mkvtomp4",
         "tool.movies.prepare",
     )
@@ -53,6 +52,8 @@ class CliTests(unittest.TestCase):
     def test_movies_scan_dispatches_to_native_entry(self, run_movies) -> None:
         self.assertEqual(cli.main(["movies", "scan", "."]), 7)
         run_movies.assert_called_with(["scan", "."])
+        self.assertEqual(cli.main(["movies", "merge-srt", "movies"]), 7)
+        run_movies.assert_called_with(["merge-srt", "movies"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -120,6 +121,7 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
             expected_examples.extend(f"  {example}" for example in disk_subcommand_examples)
         if command.prog == "tool movies loudnorm":
             expected_examples.append("  tool movies scan .")
+            expected_examples.append("  tool movies merge-srt movies")
     examples = result.stdout.split("Examples:\n", 1)[1].split("\n\n", 1)[0].splitlines()
     assert examples == expected_examples
     for command in commands:
@@ -142,6 +144,10 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert scan_page.returncode == 0, scan_page.stderr
     frozen_scan_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "scan.txt").read_text()
     assert scan_page.stdout == frozen_scan_help
+    merge_page = subprocess.run([executable, "movies", "merge-srt", "--help"], capture_output=True, text=True, check=False)
+    assert merge_page.returncode == 0, merge_page.stderr
+    frozen_merge_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "merge-srt.txt").read_text()
+    assert merge_page.stdout == frozen_merge_help
     short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
     assert short.returncode == 0
     assert short.stdout == result.stdout

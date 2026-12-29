@@ -53,12 +53,6 @@ def cmd_mkvtomp4(args: argparse.Namespace) -> None:
         mkvtomp4.run(Path(file), apply=args.apply, dest=args.dest)
 
 
-def cmd_merge_srt(args: argparse.Namespace) -> None:
-    from tool.movies import merge_srt
-
-    merge_srt.merge_all(args.directory)
-
-
 def cmd_library_generate(args: argparse.Namespace) -> None:
     from tool.movies import generate_movie_library
 
@@ -174,10 +168,6 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_loudnorm = sub.add_parser("loudnorm", example="tool movies loudnorm movie.mp4", help="normalize audio loudness to -16 LUFS")
     p_loudnorm.add_argument("file", nargs="+", type=Path, help="files to normalize")
     p_loudnorm.set_defaults(handler=cmd_loudnorm)
-
-    p_merge_srt = sub.add_parser("merge-srt", example="tool movies merge-srt movies", help="merge sidecar .srt files into .mp4/.mkv containers")
-    p_merge_srt.add_argument("directory", type=Path, help="directory containing .mp4 and .srt pairs")
-    p_merge_srt.set_defaults(handler=cmd_merge_srt)
 
     p_library = sub.add_parser("generate-library", example="tool movies generate-library generate movies", help="generate or fetch static movie-library metadata")
     library_sub = p_library.add_subparsers(dest="library_cmd", required=True, parser_class=CommandParser)

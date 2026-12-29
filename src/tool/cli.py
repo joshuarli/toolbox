@@ -115,8 +115,11 @@ def _frozen_help(entry: Path, const_name: str) -> str | None:
 
 
 def _movies_help_const_for(rest: list[str]) -> str | None:
-    if len(rest) == 2 and rest[0] == "scan" and rest[1] in {"-h", "--help"}:
-        return "HELP_SCAN"
+    if len(rest) == 2 and rest[1] in {"-h", "--help"}:
+        if rest[0] == "scan":
+            return "HELP_SCAN"
+        if rest[0] == "merge-srt":
+            return "HELP_MERGE_SRT"
     return None
 
 
@@ -175,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_disk(["--help-top"])
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
-    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] == "scan":
+    if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt"}:
         return _run_movies(argv_list[1:])
     parser = build_parser()
     args = parser.parse_args(argv_list)

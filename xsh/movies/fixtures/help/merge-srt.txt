@@ -1,0 +1,9 @@
+usage: tool movies merge-srt [-h] directory
+
+positional arguments:
+  directory   directory containing .mp4 and .srt pairs
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies merge-srt movies Full reference: tool --help.
