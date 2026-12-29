@@ -38,4 +38,4 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - Disk inspection and qualification: [docs/disk.md](docs/disk.md)
 - Movie commands: [docs/movies.md](docs/movies.md)
 - Encoding, remux, and loudness: [docs/movies-encoding.md](docs/movies-encoding.md)
-- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds current and future work; it records no active campaign.
+- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds design and acceptance contracts. The active disk-first XSH campaign uses [TODO.md](TODO.md), TOOL-42–48; TOOL-41 is the independent physical-media gate.

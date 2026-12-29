@@ -1,6 +1,6 @@
 # Roadmap
 
-This is the single plan for this repository. No campaign is active; open work is in [TODO.md](../TODO.md).
+This document records design and acceptance contracts. The existing [TODO tracker](../TODO.md) owns concrete work and dependency ordering; do not duplicate it in a mutable Sequence. The owner activated the disk-first XSH migration on 2026-12-29. Resume from ready TOOL-42–48 records, using the existing tracker until the fleet's checked structured-ticket cutover.
 
 The music commands and their curation campaign left this repository in `1d6ed2e`. Read the old plan with `git show 1d6ed2e^:docs/roadmap.md`.
 
@@ -28,18 +28,21 @@ purge-level sanitization, especially for flash media with remapped cells.
 
 ## Planned: XSH migration
 
-Move first-party Toolbox commands from Python to XSH, one command family at a time.
-Start with portable, read-only CLI parsing, inventory, or planning against recorded
-fixtures; match exit status, stdout/stderr, paths, and no-write behavior before switching
-an entry point. Keep FFmpeg, Swift helpers and browser dependencies behind their existing
-interfaces unless a separate change is justified. Preserve the current media fidelity and
-encoding policy during the port.
+**Disk-first campaign (owner-authorized 2026-12-29).** Retire the complete Python disk command family and production fio dependency. The existing TODO graph TOOL-42–48 is authoritative; TOOL-41 remains the separate physical-media gate. Other first-party Python commands remain future work; movie encoding and the shelved music consumer are not part of this campaign.
 
-Defer disk qualification/erase and Apple-native movie implementation and proof until the
-owner's Mac is connected. Linux fixtures cannot qualify a real disk, VideoToolbox, or
-destructive behavior. Compare with the Python command until each replacement is qualified;
-then remove retired Python entry points and dependencies only after their last callers
-are migrated. Do not change current defaults as part of planning.
+### Contract
+
+- Library first: typed positioned I/O, buffer alignment, bounded transfer/extent traversal, cancellation, timing, CRC32C and useful statistics belong in XSH stdlib when generalizable; Toolbox owns disk policy and CLI. Reuse existing XSH primitives, upstream the smallest missing host capabilities with tests and consume released pins. No new repository, arbitrary syscall/ioctl escape hatch, workload-specific Rust intrinsic, Python sidecar or new runtime dependency.
+- fio is a differential oracle only: tag fio-3.42, peeled commit [ab77643023f5d7e3c1b71a7576a564f368bf577a](https://github.com/axboe/fio/commit/ab77643023f5d7e3c1b71a7576a564f368bf577a). Reimplement the admitted behavior from contracts and measured fixtures, do not copy GPL code or build a generic fio clone. Current engine is psync, direct=1, iodepth=1; no asynchronous engines, distributed I/O or job-file compatibility. Retain existing fio verification media support read-only with pinned-format fixtures; new writes use a versioned format, never masquerade as fio.
+- Preserve [disk safety and command contracts](disk.md): external/removable whole-device mutation only, root backing and mount exclusion, exact confirmations, attachment identity, fail-closed evidence, privilege boundary, cleanup and honest integrity coverage. Verify-only uses read-only handles. Keep live device effects outside unattended testing, including ATA recovery and all physical destructive tests; no actual disk action authorized by campaign planning.
+- Native platform targets: Linux musl amd64/arm64, macOS arm64 (existing macOS 26+ minimum; qualify current supported target). Use regular files, isolated Linux loop/VM fixtures and macOS attached images with explicitly injected test authorization; no production eligibility bypass. Run disjoint platform and engine lanes after the first contract slice; serialize shared interfaces, integration and release.
+- Correctness before performance: retain byte/error/coverage semantics and report contract; explicitly identify engine and format revision, never fabricate fio provenance. For matched QD1 direct workloads require paired measurements against pinned fio on identical hardware, 90% median throughput/IOPS target with repeat/noise controls; characterize CPU/RSS/latencies and interpreted vs incremental AOT. Never trade integrity or cancellation for performance.
+
+### Baseline and verification boundary
+
+Inspected Toolbox [0b994b5d218b2450bc8394c3330f4d8274cf3c16](https://github.com/joshuarli/toolbox/commit/0b994b5d218b2450bc8394c3330f4d8274cf3c16). `src/tool/disk/core.py` owns the workload/safety/JSON orchestration, `linux.py` and `macos.py` backend operations, `ata.py` and `shred_worker.py` specialized destructive paths; `preflight.py` locates fio >=3.42. Existing macOS image tests cover complete/tail verification and multiple corrupt blocks; physical hardware is explicitly unqualified (TOOL-41). AGENTS records 284 historical tests and known FFmpeg-related failures; current test timings and fio measurements have not been run by the campaign author. TOOL-42 must capture them and create the named native Buildlib acceptance tasks before claiming readiness of downstream implementation. No completed items or verified gates are asserted.
+
+The hardware gate is independent of local implementation progress. Before normal destructive native use on an unqualified platform, require owner-authorized expendable physical media and an explicit acceptance receipt; do not weaken normal production device checks or automatically fall back to Python/fio. Report hardware gaps separately from image/fixture evidence.
 
 ## Planned: Universal music metadata catalog consumer (owner-triggered)
 
