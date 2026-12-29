@@ -11,25 +11,25 @@
 | `tool disk qualify` | Benchmark, then write and verify the full capacity. | **Erases it** |
 | `tool disk qualify --verify-only` | Check the data an earlier qualification wrote. | No |
 
-Requires macOS 26 or newer. Every command except the list and `info` also needs `fio` 3.42 or newer (`brew install fio`) and asks for `sudo`.
+Requires macOS 26 or newer, or Linux. Every command except the list and `info` also needs `fio` 3.42 or newer (`brew install fio` on macOS, your package manager on Linux) and root privileges through `sudo` or `doas`.
 
-Pass `diskN` or `/dev/diskN`, or omit the disk for an interactive picker. Partition identifiers are rejected. `--seconds N` sets the length of each performance workload. `--report PATH` writes a new JSON file with the disk description and each workload's throughput, IOPS, latency percentiles and error count; an existing file is refused.
+Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<identifier>` on Linux, or omit the disk for an interactive picker. Partition identifiers are rejected. `--seconds N` sets the length of each performance workload. `--report PATH` writes a new JSON file with the disk description and each workload's throughput, IOPS, latency percentiles and error count; an existing file is refused.
 
 ## Reading a disk
 
 `info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` continues past read errors and fails if it finds any.
 
-Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health.
+Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health. On Linux, `info` reads SMART through `smartctl` when it is installed; without it, or through a bridge that hides it, SMART is likewise reported unavailable.
 
 ## Qualifying a disk
 
 **`qualify` erases the selected disk. Check the identifier before confirming.**
 
-The target must be a physical, writable, removable or external whole disk, and must not back the running system. Missing or malformed evidence refuses the disk. `qualify` asks for an exact `ERASE diskN` (`VERIFY diskN` with `--verify-only`), unmounts the disk and leaves it unmounted.
+The target must be a physical, writable, removable or external whole disk, and must not back the running system. Missing or malformed evidence refuses the disk. `qualify` asks for an exact `ERASE <identifier>` (`VERIFY <identifier>` with `--verify-only`), unmounts the disk and leaves it unmounted.
 
 Before each workload it checks that:
 
-- the disk is still the same attachment, by its I/O Registry entry ID. Swapping or replugging media changes the ID, even for an identical model with the same `diskN`. The ID does not identify a disk across separate runs.
+- the disk is still the same attachment, by its I/O Registry entry ID on macOS or kernel `diskseq` on Linux. Swapping or replugging media changes the ID, even for an identical model with the same identifier. The ID does not identify a disk across separate runs.
 - the disk is still eligible
 - no partition, or APFS volume stored on the disk, is mounted
 
@@ -42,7 +42,7 @@ I/O and verification errors fail qualification. Performance has no pass grade.
 To check that the data survives a power cycle:
 
 ```sh
-diskutil eject /dev/disk4
+# macOS: diskutil eject /dev/disk4. Linux: the disk is already unmounted; just remove it.
 # Reinsert the disk and check its current identifier.
 uv run tool disk
 uv run tool disk qualify --verify-only disk4
@@ -52,4 +52,4 @@ uv run tool disk qualify --verify-only disk4
 
 ## Testing without hardware
 
-`tests/test_disk_image.py` runs the real commands and real fio against an attached macOS disk image. This covers geometry, flushing, corruption, mounts and identity. It does not cover USB bridges, SMART, device-level I/O errors or performance.
+`tests/test_disk_image.py` runs the real commands and real fio against an attached macOS disk image. This covers geometry, flushing, corruption, mounts and identity. It does not cover USB bridges, SMART, device-level I/O errors or performance. `tests/test_disk_linux.py` covers the Linux backend against fake sysfs trees; the Linux `qualify` path (unmount, write, flush) itself is not yet exercised against real hardware in tests.

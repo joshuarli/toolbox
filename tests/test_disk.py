@@ -16,8 +16,7 @@ from tool.disk import preflight
 
 def _preflight_info() -> preflight.PreflightInfo:
     return preflight.PreflightInfo(
-        macos_version="26.5.2",
-        macos_major=26,
+        platform="macOS 26.5.2",
         fio_path="/opt/homebrew/bin/fio",
         fio_version="fio-3.42",
     )
@@ -27,10 +26,18 @@ class NormalizeDiskTests(unittest.TestCase):
     def test_accepts_whole_disk_forms(self) -> None:
         self.assertEqual(disk.normalize_disk("disk7"), "disk7")
         self.assertEqual(disk.normalize_disk("/dev/disk7"), "disk7")
+        self.assertEqual(disk.normalize_disk("sdb"), "sdb")
+        self.assertEqual(disk.normalize_disk("/dev/sdb"), "sdb")
+        self.assertEqual(disk.normalize_disk("nvme0n1"), "nvme0n1")
+        self.assertEqual(disk.normalize_disk("/dev/mmcblk0"), "mmcblk0")
 
     def test_rejects_partition(self) -> None:
         with self.assertRaisesRegex(ValueError, "whole disk"):
             disk.normalize_disk("/dev/disk7s1")
+        with self.assertRaisesRegex(ValueError, "whole disk"):
+            disk.normalize_disk("/dev/sdb1")
+        with self.assertRaisesRegex(ValueError, "whole disk"):
+            disk.normalize_disk("nvme0n1p1")
 
     def test_rejects_raw_path(self) -> None:
         with self.assertRaisesRegex(ValueError, "diskN"):
@@ -132,7 +139,7 @@ class SafetyTests(unittest.TestCase):
             disk.validate_erasable(self.make_info(Writable=False), {"disk7"}, set())
 
     def test_root_backing_disk_is_refused(self) -> None:
-        with self.assertRaisesRegex(disk.SafetyError, "running macOS"):
+        with self.assertRaisesRegex(disk.SafetyError, "running system"):
             disk.validate_erasable(self.make_info(), {"disk7"}, {"disk7"})
 
 
@@ -446,6 +453,8 @@ class FakeMacOS:
         self.macos.registry_entry_id.side_effect = lambda _target: self.registry_entry_id
         self.macos.disk_list_plist.side_effect = lambda: {"AllDisksAndPartitions": self.disk_list}
         self.macos.flush_device_cache.return_value = True
+        self.macos.root_backing_disks.return_value = {"disk0"}
+        self.macos.is_raw_device.return_value = True
 
     def swap(self) -> None:
         """Replace the disk with one that has identical descriptive properties."""
@@ -492,9 +501,8 @@ class OrchestrationTests(unittest.TestCase):
         fake.macos.run_privileged.side_effect = _fio
         self.stderr = io.StringIO()
         with (
-            patch("tool.disk.core.macos", fake.macos),
+            patch("tool.disk.core.backend", fake.macos),
             patch("tool.disk.core.preflight.run_preflight", return_value=_preflight_info()),
-            patch("tool.disk.core.Path.is_char_device", return_value=True),
             patch.object(disk.confirm_target, "__kwdefaults__", {"input_fn": _input}),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(self.stderr),

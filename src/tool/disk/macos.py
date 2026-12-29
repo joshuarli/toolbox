@@ -13,10 +13,12 @@ from __future__ import annotations
 import errno
 import os
 import plistlib
+import re
 import shlex
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from tool.disk.errors import DiskError, UnsupportedPlatformError
@@ -116,6 +118,72 @@ def apfs_list_plist() -> dict[str, object]:
     return plist_command([DISKUTIL, "apfs", "list", "-plist"])
 
 
+def _whole_disk_for_apfs_identifier(identifier: str) -> str | None:
+    match = re.fullmatch(r"(disk\d+)(?:s\d+)*", identifier)
+    if match is None:
+        return None
+    group = match.group(1)
+    assert isinstance(group, str)
+    return group
+
+
+def root_backing_disks_from_plists(
+    root_info: Mapping[str, object],
+    apfs_info: Mapping[str, object] | None,
+) -> set[str]:
+    """Resolve the physical whole disks backing the macOS root from diskutil plists."""
+    root_id = root_info.get("DeviceIdentifier")
+    parent = root_info.get("ParentWholeDisk")
+    container_ref = root_info.get("APFSContainerReference")
+
+    if isinstance(container_ref, str):
+        if apfs_info is None:
+            return set()
+        containers = apfs_info.get("Containers")
+        if not isinstance(containers, list):
+            return set()
+        for container in containers:
+            if not isinstance(container, Mapping):
+                continue
+            volumes = container.get("Volumes")
+            volume_ids: set[object] = set()
+            if isinstance(volumes, list):
+                volume_ids = {volume.get("DeviceIdentifier") for volume in volumes if isinstance(volume, Mapping)}
+            if not (container.get("ContainerReference") == container_ref or root_id in volume_ids):
+                continue
+            stores = container.get("PhysicalStores")
+            if not isinstance(stores, list):
+                return set()
+            result: set[str] = set()
+            for store in stores:
+                if not isinstance(store, Mapping):
+                    return set()
+                identifier = store.get("DeviceIdentifier")
+                whole = _whole_disk_for_apfs_identifier(identifier) if isinstance(identifier, str) else None
+                if whole is None:
+                    return set()
+                result.add(whole)
+            return result
+        return set()
+
+    if isinstance(parent, str):
+        whole = _whole_disk_for_apfs_identifier(parent)
+        return {whole} if whole is not None else set()
+    if isinstance(root_id, str):
+        whole = _whole_disk_for_apfs_identifier(root_id)
+        return {whole} if whole is not None else set()
+    return set()
+
+
+def root_backing_disks() -> set[str]:
+    """Return the whole disks backing the running macOS root, fail-closed."""
+    root = root_info_plist()
+    apfs: dict[str, object] | None = None
+    if isinstance(root.get("APFSContainerReference"), str):
+        apfs = apfs_list_plist()
+    return root_backing_disks_from_plists(root, apfs)
+
+
 def validate_sudo() -> None:
     """Refresh cached sudo credentials, failing closed on denial."""
     require_macos("sudo authentication")
@@ -172,6 +240,27 @@ def flush_device_cache(raw_node: str) -> bool:
     if returncode != 0:
         raise DiskError(f"could not flush {raw_node} (status {returncode})")
     return True
+
+
+def is_raw_device(path: str) -> bool:
+    """Return True when the path is the macOS raw character device node fio opens."""
+    return Path(path).is_char_device()
+
+
+def reinsert_instructions(info: object) -> list[str]:
+    """Lines telling the user how to power-cycle and re-verify the disk."""
+    device_node = getattr(info, "device_node", "")
+    identifier = getattr(info, "identifier", "")
+    return [
+        f"diskutil eject {device_node}",
+        "physically remove and reinsert the disk; find its new diskN; then:",
+        f"  tool disk qualify --verify-only {identifier}",
+    ]
+
+
+def start_keep_awake() -> subprocess.Popen[bytes]:
+    """Prevent idle sleep for the lifetime of the returned process."""
+    return start_caffeinate()
 
 
 def start_caffeinate() -> subprocess.Popen[bytes]:

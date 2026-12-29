@@ -1,8 +1,10 @@
 """Inspect, scan, benchmark and destructively qualify whole disks with fio.
 
-Platform policy: this module holds pure logic (plist parsing, safety
-validation, fio argv construction, report parsing) plus thin orchestration.
-Every macOS specificity lives in :mod:`tool.disk.macos` behind a platform gate.
+Platform policy: this module holds pure logic (disk description parsing,
+safety validation, fio argv construction, report parsing) plus thin
+orchestration. Every platform specificity lives in the selected backend
+module (:mod:`tool.disk.macos` on Darwin, :mod:`tool.disk.linux` on Linux),
+which speaks the same helper shapes.
 """
 
 from __future__ import annotations
@@ -21,11 +23,19 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tool.disk import macos, preflight
+from tool.disk import linux as _linux_backend
+from tool.disk import macos as _macos_backend
+from tool.disk import preflight
 from tool.disk.errors import DiskError, SafetyError
 
-DISK_RE = re.compile(r"^(?:/dev/)?(disk\d+)$")
-ANY_DISK_IDENTIFIER_RE = re.compile(r"^(disk\d+)(?:s\d+)*$")
+backend = _macos_backend if sys.platform == "darwin" else _linux_backend
+
+_WHOLE_IDENTIFIER = r"(?:disk\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)"
+DISK_RE = re.compile(rf"^(?:/dev/)?({_WHOLE_IDENTIFIER})$")
+_PARTITION_RE = re.compile(
+    r"^(?:/dev/)?(?:disk\d+(?:s\d+)+|(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+)\d+|nvme\d+n\d+p\d+|mmcblk\d+p\d+)$"
+)
+ANY_DISK_IDENTIFIER_RE = re.compile(rf"^({_WHOLE_IDENTIFIER})(?:s\d+|p\d+|\d+)*$")
 KIB = 1024
 MIB = 1024 * KIB
 
@@ -34,6 +44,7 @@ MIB = 1024 * KIB
 class DiskInfo:
     identifier: str
     device_node: str
+    raw_node: str
     whole_disk: bool
     writable: bool
     internal: bool | None
@@ -54,7 +65,7 @@ class DiskInfo:
     def from_plist(cls, data: Mapping[str, object]) -> DiskInfo:
         identifier = data.get("DeviceIdentifier")
         if not isinstance(identifier, str) or not identifier:
-            raise ValueError("diskutil plist is missing DeviceIdentifier")
+            raise ValueError("disk description is missing DeviceIdentifier")
 
         def boolean(key: str) -> bool:
             value = data.get(key, False)
@@ -86,12 +97,16 @@ class DiskInfo:
         device_node = data.get("DeviceNode")
         if not isinstance(device_node, str) or not device_node:
             device_node = f"/dev/{identifier}"
+        raw_node = data.get("RawNode")
+        if not isinstance(raw_node, str) or not raw_node:
+            raw_node = f"/dev/r{identifier}"
 
         writable = boolean("Writable") and boolean("WritableMedia")
 
         return cls(
             identifier=identifier,
             device_node=device_node,
+            raw_node=raw_node,
             whole_disk=boolean("WholeDisk"),
             writable=writable,
             internal=tri_boolean("Internal"),
@@ -108,10 +123,6 @@ class DiskInfo:
             solid_state=tri_boolean("SolidState"),
             smart_status=string("SMARTStatus"),
         )
-
-    @property
-    def raw_node(self) -> str:
-        return f"/dev/r{self.identifier}"
 
     @property
     def is_removable_or_external(self) -> bool:
@@ -252,9 +263,9 @@ def normalize_disk(value: str) -> str:
         group = match.group(1)
         assert isinstance(group, str)
         return group
-    if re.fullmatch(r"(?:/dev/)?disk\d+(?:s\d+)+", value):
-        raise ValueError("target must be a whole disk, not a partition (use diskN)")
-    raise ValueError("target must be in the form diskN or /dev/diskN")
+    if _PARTITION_RE.fullmatch(value):
+        raise ValueError("target must be a whole disk, not a partition (use the whole-disk identifier, e.g. diskN or sdb)")
+    raise ValueError("target must be a whole disk identifier: diskN, sdb, nvme0n1, mmcblk0 or /dev/<identifier>")
 
 
 def whole_disk_for_identifier(identifier: str) -> str | None:
@@ -266,51 +277,7 @@ def whole_disk_for_identifier(identifier: str) -> str | None:
     return group
 
 
-def root_backing_disks_from_plists(
-    root_info: Mapping[str, object],
-    apfs_info: Mapping[str, object] | None,
-) -> set[str]:
-    root_id = root_info.get("DeviceIdentifier")
-    parent = root_info.get("ParentWholeDisk")
-    container_ref = root_info.get("APFSContainerReference")
-
-    if isinstance(container_ref, str):
-        if apfs_info is None:
-            return set()
-        containers = apfs_info.get("Containers")
-        if not isinstance(containers, list):
-            return set()
-        for container in containers:
-            if not isinstance(container, Mapping):
-                continue
-            volumes = container.get("Volumes")
-            volume_ids: set[object] = set()
-            if isinstance(volumes, list):
-                volume_ids = {volume.get("DeviceIdentifier") for volume in volumes if isinstance(volume, Mapping)}
-            if not (container.get("ContainerReference") == container_ref or root_id in volume_ids):
-                continue
-            stores = container.get("PhysicalStores")
-            if not isinstance(stores, list):
-                return set()
-            result: set[str] = set()
-            for store in stores:
-                if not isinstance(store, Mapping):
-                    return set()
-                identifier = store.get("DeviceIdentifier")
-                whole = whole_disk_for_identifier(identifier) if isinstance(identifier, str) else None
-                if whole is None:
-                    return set()
-                result.add(whole)
-            return result
-        return set()
-
-    if isinstance(parent, str):
-        whole = whole_disk_for_identifier(parent)
-        return {whole} if whole is not None else set()
-    if isinstance(root_id, str):
-        whole = whole_disk_for_identifier(root_id)
-        return {whole} if whole is not None else set()
-    return set()
+root_backing_disks_from_plists = _macos_backend.root_backing_disks_from_plists
 
 
 def validate_readable(info: DiskInfo, physical_disks: set[str]) -> None:
@@ -319,7 +286,7 @@ def validate_readable(info: DiskInfo, physical_disks: set[str]) -> None:
     if info.identifier not in physical_disks:
         raise SafetyError(f"{info.identifier} is not a physical whole disk")
     if info.total_size <= 0 or info.block_size <= 0 or info.total_size % info.block_size:
-        raise SafetyError(f"diskutil reported invalid geometry for {info.identifier}")
+        raise SafetyError(f"reported invalid geometry for {info.identifier}")
 
 
 def validate_erasable(info: DiskInfo, physical_disks: set[str], root_disks: set[str]) -> None:
@@ -329,41 +296,37 @@ def validate_erasable(info: DiskInfo, physical_disks: set[str], root_disks: set[
     if not info.is_removable_or_external:
         raise SafetyError(f"{info.identifier} is not removable/external; refusing it")
     if info.identifier in root_disks:
-        raise SafetyError(f"{info.identifier} backs the running macOS system; refusing it")
+        raise SafetyError(f"{info.identifier} backs the running system; refusing it")
 
 
 def disk_info(target: str) -> DiskInfo:
-    """Fetch and parse the macOS ``diskutil info`` plist for a target."""
+    """Fetch and parse the backend disk description for a target."""
     try:
-        return DiskInfo.from_plist(macos.disk_info_plist(target))
+        return DiskInfo.from_plist(backend.disk_info_plist(target))
     except ValueError as exc:
         raise DiskError(str(exc)) from exc
 
 
 def physical_disks() -> set[str]:
-    """Return macOS whole-disk identifiers reported as physical."""
-    data = macos.physical_list_plist()
+    """Return whole-disk identifiers reported as physical by the backend."""
+    data = backend.physical_list_plist()
     value = data.get("WholeDisks")
     if not isinstance(value, list):
-        raise SafetyError("diskutil did not return the physical WholeDisks list")
+        raise SafetyError("the backend did not return the physical WholeDisks list")
     result: set[str] = set()
     for item in value:
         if isinstance(item, str):
             result.add(item)
     if not result:
-        raise SafetyError("diskutil reported no physical whole disks")
+        raise SafetyError("the backend reported no physical whole disks")
     return result
 
 
 def root_backing_disks() -> set[str]:
-    """Return the whole disks backing the running macOS root, fail-closed."""
-    root = macos.root_info_plist()
-    apfs: dict[str, object] | None = None
-    if isinstance(root.get("APFSContainerReference"), str):
-        apfs = macos.apfs_list_plist()
-    result = root_backing_disks_from_plists(root, apfs)
+    """Return the whole disks backing the running root filesystem, fail-closed."""
+    result = backend.root_backing_disks()
     if not result:
-        raise SafetyError("cannot prove which physical disk backs the running macOS root")
+        raise SafetyError("cannot prove which physical disk backs the running root filesystem")
     return result
 
 
@@ -428,7 +391,7 @@ def select_target(disk: str | None, require: Callable[[DiskInfo], None]) -> Targ
     """Resolve an argument or an interactive choice to an eligible attached disk."""
     if disk is None:
         if not sys.stdin.isatty():
-            raise DiskError("no disk specified and stdin is not interactive; pass diskN explicitly")
+            raise DiskError("no disk specified and stdin is not interactive; pass a disk identifier explicitly")
         eligible = [info for info in physical_disk_infos() if refusal(info, require) is None]
         identifier = prompt_for_disk(eligible).identifier
     else:
@@ -436,7 +399,7 @@ def select_target(disk: str | None, require: Callable[[DiskInfo], None]) -> Targ
             identifier = normalize_disk(disk)
         except ValueError as exc:
             raise DiskError(str(exc)) from exc
-    registry_entry_id = macos.registry_entry_id(identifier)
+    registry_entry_id = backend.registry_entry_id(identifier)
     info = disk_info(identifier)
     require(info)
     return Target(info, registry_entry_id)
@@ -573,7 +536,7 @@ def _same_disk(expected: Target) -> DiskInfo:
     identifier = expected.info.identifier
     current = disk_info(identifier)
     if (
-        macos.registry_entry_id(identifier) != expected.registry_entry_id
+        backend.registry_entry_id(identifier) != expected.registry_entry_id
         or _identity(current) != _identity(expected.info)
     ):
         raise SafetyError(f"{identifier} is no longer the disk that was selected")
@@ -582,15 +545,15 @@ def _same_disk(expected: Target) -> DiskInfo:
 
 def _entries(value: object, description: str) -> list[Mapping[object, object]]:
     if not isinstance(value, list) or not all(isinstance(item, Mapping) for item in value):
-        raise SafetyError(f"diskutil returned an unreadable {description} list; cannot prove what is mounted")
+        raise SafetyError(f"the backend returned an unreadable {description} list; cannot prove what is mounted")
     return [item for item in value if isinstance(item, Mapping)]
 
 
 def mounted_volumes(identifier: str) -> list[str]:
     """Return mounted partitions and APFS volumes stored on a whole disk, fail-closed."""
-    disks = _entries(macos.disk_list_plist().get("AllDisksAndPartitions"), "disk")
+    disks = _entries(backend.disk_list_plist().get("AllDisksAndPartitions"), "disk")
     if not any(disk.get("DeviceIdentifier") == identifier for disk in disks):
-        raise SafetyError(f"diskutil did not list {identifier}; cannot prove what is mounted")
+        raise SafetyError(f"the backend did not list {identifier}; cannot prove what is mounted")
     volumes: list[Mapping[object, object]] = []
     for disk in disks:
         if disk.get("DeviceIdentifier") == identifier:
@@ -600,7 +563,7 @@ def mounted_volumes(identifier: str) -> list[str]:
             store_id = store.get("DeviceIdentifier")
             whole = whole_disk_for_identifier(store_id) if isinstance(store_id, str) else None
             if whole is None:
-                raise SafetyError("diskutil returned an unreadable APFS store; cannot prove what is mounted")
+                raise SafetyError("the backend returned an unreadable APFS store; cannot prove what is mounted")
             if whole == identifier:
                 volumes.extend(_entries(disk.get("APFSVolumes"), "APFS volume"))
     return [str(volume.get("DeviceIdentifier")) for volume in volumes if volume.get("MountPoint")]
@@ -698,7 +661,7 @@ def run_test(test: FioTest, fio: str, raw_device: str) -> TestResult:
         output = Path(scratch) / "fio.json"
         output.touch()
         started = time.monotonic()
-        returncode = macos.run_privileged(test.argv(fio, raw_device, output))
+        returncode = backend.run_privileged(test.argv(fio, raw_device, output))
         elapsed = time.monotonic() - started
         try:
             report = parse_fio_report(output.read_text(errors="replace"))
@@ -710,7 +673,7 @@ def run_test(test: FioTest, fio: str, raw_device: str) -> TestResult:
     return result
 
 
-def _stop_caffeinate(process: subprocess.Popen[bytes]) -> None:
+def _stop_keep_awake(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     try:
         process.wait(timeout=2)
@@ -729,7 +692,7 @@ def execute_suite(
 ) -> list[TestResult]:
     """Run workloads in order, proving the target again before each one."""
     results: list[TestResult] = []
-    caffeinate = macos.start_caffeinate()
+    keep_awake = backend.start_keep_awake()
     try:
         for test in tests:
             revalidate(target)
@@ -739,7 +702,7 @@ def execute_suite(
                 print(f"\nStopping after {test.name} failed; no further workload will start.")
                 break
     finally:
-        _stop_caffeinate(caffeinate)
+        _stop_keep_awake(keep_awake)
     return results
 
 
@@ -748,7 +711,7 @@ def flush_target(target: Target) -> TestResult:
     started = time.monotonic()
     failure = note = None
     try:
-        if not macos.flush_device_cache(target.info.raw_node):
+        if not backend.flush_device_cache(target.info.raw_node):
             note = "not supported by this device"
     except DiskError as exc:
         failure = str(exc)
@@ -795,7 +758,7 @@ def write_report(
         "command": command,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "fio_version": environment.fio_version,
-        "macos_version": environment.macos_version,
+        "platform": environment.platform,
         "disk": asdict(target.info),
         "passed": all(result.passed for result in results),
         "results": [{**asdict(result), "passed": result.passed} for result in results],
@@ -889,10 +852,9 @@ def qualify(args: argparse.Namespace) -> int:
         print("\nWARNING: THIS WILL DESTROY ALL DATA ON THE DEVICE.")
     confirm_target(info.identifier, verify_only=verify_only)
     revalidate_erasable(target)
-    macos.unmount_disk(info.device_node)
-    raw_path = Path(info.raw_node)
-    if not raw_path.is_char_device():
-        raise SafetyError(f"raw character device is unavailable: {info.raw_node}")
+    backend.unmount_disk(info.device_node)
+    if not backend.is_raw_device(info.raw_node):
+        raise SafetyError(f"raw device is unavailable: {info.raw_node}")
 
     if verify_only:
         tests = verify_only_tests(info)
@@ -911,9 +873,8 @@ def qualify(args: argparse.Namespace) -> int:
     print("Performance is not graded. The disk is left unmounted.")
     if passed and not verify_only:
         print("\nTo check that the data survives a power cycle:")
-        print(f"  diskutil eject {info.device_node}")
-        print("  physically remove and reinsert the disk; find its new diskN; then:")
-        print("  tool disk qualify --verify-only diskN")
+        for line in backend.reinsert_instructions(info):
+            print(f"  {line}")
     return 0 if passed else 1
 
 

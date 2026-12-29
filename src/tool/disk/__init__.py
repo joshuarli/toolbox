@@ -44,7 +44,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
             "disk",
             nargs="?",
             default=None,
-            help="whole disk identifier: disk4 or /dev/disk4 (omit for interactive picker)",
+            help="whole disk identifier: disk4, sdb or /dev/sdb (omit for interactive picker)",
         )
     for command in (bench, qualify):
         command.add_argument(

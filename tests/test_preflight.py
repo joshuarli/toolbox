@@ -25,20 +25,23 @@ class ParseMacosMajorTests(unittest.TestCase):
 
 class CheckPlatformTests(unittest.TestCase):
     def test_accepts_macos_26(self) -> None:
-        version, major = preflight.check_platform(system="Darwin", mac_version="26.0")
-        self.assertEqual((version, major), ("26.0", 26))
+        self.assertEqual(preflight.check_platform(system="Darwin", mac_version="26.0"), "macOS 26.0")
 
     def test_accepts_later_macos(self) -> None:
-        _, major = preflight.check_platform(system="Darwin", mac_version="27.0.1")
-        self.assertEqual(major, 27)
+        self.assertEqual(preflight.check_platform(system="Darwin", mac_version="27.0.1"), "macOS 27.0.1")
 
     def test_rejects_older_macos(self) -> None:
         with self.assertRaisesRegex(preflight.PreflightError, "26\\+"):
             preflight.check_platform(system="Darwin", mac_version="15.6")
 
-    def test_rejects_non_darwin(self) -> None:
-        with self.assertRaisesRegex(preflight.PreflightError, "macOS"):
-            preflight.check_platform(system="Linux", mac_version="26.0")
+    def test_accepts_linux(self) -> None:
+        self.assertEqual(
+            preflight.check_platform(system="Linux", linux_release="6.8.0"), "Linux 6.8.0"
+        )
+
+    def test_rejects_other_platforms(self) -> None:
+        with self.assertRaisesRegex(preflight.PreflightError, "macOS 26\\+ or Linux"):
+            preflight.check_platform(system="Windows")
 
     def test_rejects_unknown_version(self) -> None:
         with self.assertRaises(preflight.PreflightError):
@@ -123,11 +126,10 @@ class RunPreflightTests(unittest.TestCase):
         "tool.disk.preflight.check_fio",
         return_value=("/opt/homebrew/bin/fio", "fio-3.42", (3, 42)),
     )
-    @patch("tool.disk.preflight.check_platform", return_value=("26.5.2", 26))
+    @patch("tool.disk.preflight.check_platform", return_value="macOS 26.5.2")
     def test_returns_combined_info(self, _platform, _fio) -> None:
         info = preflight.run_preflight()
-        self.assertEqual(info.macos_version, "26.5.2")
-        self.assertEqual(info.macos_major, 26)
+        self.assertEqual(info.platform, "macOS 26.5.2")
         self.assertEqual(info.fio_path, "/opt/homebrew/bin/fio")
         self.assertEqual(info.fio_version, "fio-3.42")
 

@@ -24,6 +24,7 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
         "tool.movies.prepare",
         "tool.movies.scan_encodes",
         "tool.disk.core",
+        "tool.disk.linux",
         "tool.disk.macos",
         "tool.disk.preflight",
     )

@@ -21,8 +21,7 @@ class PreflightError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class PreflightInfo:
-    macos_version: str
-    macos_major: int
+    platform: str
     fio_path: str
     fio_version: str
 
@@ -42,16 +41,21 @@ def parse_macos_major(version: str) -> int:
 def check_platform(
     system: str | None = None,
     mac_version: str | None = None,
-) -> tuple[str, int]:
-    """Fail closed unless running on a supported macOS release.
+    linux_release: str | None = None,
+) -> str:
+    """Fail closed unless running on a supported platform.
 
-    Returns the macOS version string and major version on success.
+    Returns a platform label such as ``macOS 26.5.2`` or ``Linux 6.8.0``.
     """
     if system is None:
         system = platform.system()
+    if system == "Linux":
+        if linux_release is None:
+            linux_release = platform.release()
+        return f"Linux {linux_release}" if linux_release else "Linux"
     if system != "Darwin":
         found = system or "unknown platform"
-        raise PreflightError(f"tool requires macOS {MIN_MACOS_MAJOR}+ (Darwin); found {found}")
+        raise PreflightError(f"tool disk requires macOS {MIN_MACOS_MAJOR}+ or Linux; found {found}")
     if mac_version is None:
         mac_version = platform.mac_ver()[0]
     if not mac_version:
@@ -59,7 +63,7 @@ def check_platform(
     major = parse_macos_major(mac_version)
     if major < MIN_MACOS_MAJOR:
         raise PreflightError(f"tool requires macOS {MIN_MACOS_MAJOR}+; found macOS {mac_version}")
-    return mac_version, major
+    return f"macOS {mac_version}"
 
 
 def parse_fio_version(output: str) -> tuple[int, ...]:
@@ -80,7 +84,9 @@ def check_fio() -> tuple[str, str, tuple[int, ...]]:
     """
     fio = shutil.which("fio")
     if fio is None:
-        raise PreflightError("fio >= 3.42 not found; install it with: brew install fio")
+        raise PreflightError(
+            "fio >= 3.42 not found; install it with: brew install fio (macOS) or your package manager (Linux)"
+        )
     try:
         process = subprocess.run(
             [fio, "--version"],
@@ -103,11 +109,10 @@ def check_fio() -> tuple[str, str, tuple[int, ...]]:
 
 def run_preflight() -> PreflightInfo:
     """Run every CLI-global gate and return the resolved environment."""
-    macos_version, macos_major = check_platform()
+    platform_label = check_platform()
     fio_path, fio_version, _fio_tuple = check_fio()
     return PreflightInfo(
-        macos_version=macos_version,
-        macos_major=macos_major,
+        platform=platform_label,
         fio_path=fio_path,
         fio_version=fio_version,
     )
