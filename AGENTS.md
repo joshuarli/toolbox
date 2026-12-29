@@ -21,7 +21,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
   - `movies prepare` (SRT matching and embedding, shrink-or-copy decision, reruns): `tests/movies/test_prepare.py`.
   - Verified movie optimization, preservation, and idempotence: `tests/movies/test_verified_movie.py`; legacy `encode`: `tests/movies/test_encoding.py`; `mkvtomp4` publication: `tests/movies/test_mkvtomp4.py`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: `tests/movies/test_publish_contract.py`; `loudnorm`: `tests/movies/test_loudnorm.py`; crop: `tests/movies/test_crop*.py`.
   - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
-  - CLI startup benchmark: `bench/cli_startup.py` (paired interleaved runs with completed-work checks; `tests/test_bench_cli_startup.py` covers its checks). Encode work itself is bounded by FFmpeg and remote APIs, not by toolbox code.
+  - CLI startup benchmark: `bench/bench.xsh` + `bench/cli_startup.xsh` (paired interleaved runs with completed-work checks; `make bench-check` runs its native tests). Encode work itself is bounded by FFmpeg and remote APIs, not by toolbox code.
 - No vendored trees.
 
 ## Invariants

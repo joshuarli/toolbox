@@ -17,6 +17,16 @@ DISK_CHECKS := disk-io disk-safety disk-contract disk-workloads disk-integrity d
 $(DISK_CHECKS):
 	bootstrap/buildlib-tasks scripts/disk_checks.xsh $@
 
+.PHONY: bench-check
+bench-check:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/bench-check; \
+	bootstrap/xsh-products .work/tmp/bench-check/provenance.json > .work/tmp/bench-check/products.env; \
+	. .work/tmp/bench-check/products.env; \
+	"$$XSHT" check bench/cli_startup.xsh bench/bench.xsh bench/tests/cli_startup_test.xsh; \
+	(cd bench && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: clean
 clean:
 	@for artifact in ./.pytest_cache ./.ruff_cache; do \

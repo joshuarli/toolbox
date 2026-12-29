@@ -10,6 +10,7 @@ let catalog = task_runner.Catalog(
     task_runner.Step(name: "disk-workloads", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-workloads"])),
     task_runner.Step(name: "disk-integrity", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-integrity"])),
     task_runner.Step(name: "disk-shred", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "disk-shred"])),
+    task_runner.Step(name: "bench-check", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["make", "bench-check"])),
     task_runner.Step(name: "disk-python", needs: [], resources: ["disk-checks"], effects: [.Write], action: .Argv(["uv", "run", "pytest", "-p", "no:parallel", "tests/test_disk.py", "tests/test_disk_linux.py", "tests/test_disk_shred.py", "tests/test_disk_ata.py", "tests/test_macos.py", "tests/test_preflight.py", "tests/test_cli.py"])),
   ],
   tasks: [
@@ -19,6 +20,7 @@ let catalog = task_runner.Catalog(
     task_runner.Task(name: "disk-workloads", summary: "implement the typed fio-subset workload engine", targets: ["disk-workloads"]),
     task_runner.Task(name: "disk-integrity", summary: "port full and sampled qualification with persistent verification", targets: ["disk-integrity"]),
     task_runner.Task(name: "disk-shred", summary: "port shred and ATA erase with recovery", targets: ["disk-shred"]),
+    task_runner.Task(name: "bench-check", summary: "port CLI startup benchmark to XSH", targets: ["bench-check"]),
   ],
 )
 
