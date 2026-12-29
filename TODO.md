@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-56 · P3 · port movies mkvtomp4 and publish helpers to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/mkvtomp4.py, src/tool/movies/publish.py
-- **Problem:** Remux publication (atomic no-overwrite publish) is Python; publish helpers are reused by encode paths.
-- **Recommendation:** Port publish + mkvtomp4 to XSH entry subcommand; native tests cover publication contract and dry-run default.
-- **Acceptance:** Native tests pass; output messages match Python contract fixtures.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-57 · P3 · port movies loudnorm to XSH
 
 - **Area:** python-exit
@@ -53,7 +43,6 @@ Next: 62
 - **Acceptance:** Native tests pass; shrink-or-copy decisions match Python fixtures.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** TOOL-56
 
 ### TOOL-60 · P3 · port movies encode core to XSH
 
