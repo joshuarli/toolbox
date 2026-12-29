@@ -12,36 +12,9 @@ coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
 
-.PHONY: disk-io
-disk-io:
-	@set -eu; \
-	root=$$PWD; \
-	mkdir -p .work/tmp/disk-io; \
-	bootstrap/xsh-products .work/tmp/disk-io/provenance.json > .work/tmp/disk-io/products.env; \
-	. .work/tmp/disk-io/products.env; \
-	"$$XSHT" check xsh/disk/diskio.xsh xsh/disk/tests/diskio_test.xsh; \
-	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
-
-.PHONY: disk-safety
-disk-safety:
-	@set -eu; \
-	root=$$PWD; \
-	mkdir -p .work/tmp/disk-safety; \
-	bootstrap/xsh-products .work/tmp/disk-safety/provenance.json > .work/tmp/disk-safety/products.env; \
-	. .work/tmp/disk-safety/products.env; \
-	"$$XSHT" check xsh/disk/*.xsh xsh/disk/tests/*.xsh; \
-	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
-
-.PHONY: disk-contract
-disk-contract:
-	@set -eu; \
-	root=$$PWD; \
-	mkdir -p .work/tmp/disk-contract; \
-	bootstrap/xsh-products .work/tmp/disk-contract/provenance.json > .work/tmp/disk-contract/products.env; \
-	. .work/tmp/disk-contract/products.env; \
-	"$$XSHT" check xsh/disk/*.xsh xsh/disk/tests/*.xsh; \
-	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .); \
-	XSH="$$XSH" uv run python xsh/disk/fixtures/check.py
+.PHONY: disk-io disk-safety disk-contract
+disk-io disk-safety disk-contract:
+	bootstrap/buildlib-tasks scripts/disk_checks.xsh $@
 
 .PHONY: clean
 clean:
