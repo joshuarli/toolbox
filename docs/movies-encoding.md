@@ -2,6 +2,8 @@
 
 Local movie commands use `ffmpeg` and `ffprobe`. Apple-native output requires macOS, Apple's Swift compiler, FFmpeg with `hevc_videotoolbox` and `aac_at`, and a working hardware HEVC decoder. Homebrew FFmpeg includes those encoders and the libvmaf filter.
 
+For loudness normalization, the first audio stream uses FFmpeg's AAC encoder on Linux and AudioToolbox on macOS. A missing encoder fails the conversion.
+
 ## Prepare
 
 `tool movies prepare PATH...` writes `<stem>.mp4` beside each movie, searching directories recursively. An MP4 source that needs work gets `<stem>-prepared.mp4`. It never overwrites or deletes anything; prepared or already Apple-ready files are skipped on a rerun.
