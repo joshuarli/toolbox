@@ -10,6 +10,7 @@ same keys ``DiskInfo.from_plist`` consumes.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -17,7 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 
 from tool.disk.errors import DiskError
@@ -25,6 +26,7 @@ from tool.disk.errors import DiskError
 SYS_BLOCK = Path("/sys/block")
 PROC_MOUNTS = Path("/proc/mounts")
 USB_DEVICES = Path("/sys/bus/usb/devices")
+AUTOMOUNT_INHIBIT_DIR = Path("/run/tool-disk-automount-inhibit")
 
 _WHOLE_RE = re.compile(r"^(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
 _PARTITION_SUFFIX_RE = re.compile(r"^(?:\d+|p\d+)$")
@@ -476,6 +478,24 @@ def unmount_disk(device_node: str) -> None:
     for mountpoint in targets:
         if run_privileged(["umount", mountpoint]) != 0:
             raise DiskError(f"could not unmount {mountpoint}")
+
+
+@contextlib.contextmanager
+def automount_inhibited() -> Generator[None]:
+    """Keep hotplug automounters from remounting disks under raw access.
+
+    Leaves a marker named for this process in AUTOMOUNT_INHIBIT_DIR; the
+    automounter skips mounting while any live process's marker is present
+    and prunes markers whose process is gone.
+    """
+    marker = AUTOMOUNT_INHIBIT_DIR / str(os.getpid())
+    if run_privileged(["mkdir", "-p", str(AUTOMOUNT_INHIBIT_DIR)]) != 0 or run_privileged(["touch", str(marker)]) != 0:
+        raise DiskError(f"could not inhibit automounting with {marker}")
+    try:
+        yield
+    finally:
+        if run_privileged(["rm", "-f", str(marker)]) != 0:
+            raise DiskError(f"could not remove automount inhibit marker {marker}")
 
 
 def flush_device_cache(raw_node: str) -> bool:

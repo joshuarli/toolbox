@@ -561,6 +561,9 @@ class OrchestrationTests(unittest.TestCase):
             self.assertIn("--filename=/dev/rdisk7", command)
         fake.macos.unmount_disk.assert_called_once_with("/dev/disk7")
         fake.macos.flush_device_cache.assert_called_once_with("/dev/rdisk7")
+        fake.macos.automount_inhibited.assert_called_once_with()
+        names = [str(call_) for call_ in fake.macos.mock_calls]
+        assert names.index("call.automount_inhibited()") < names.index("call.unmount_disk('/dev/disk7')")
 
     def test_qualify_multiple_disks_in_one_call(self) -> None:
         fake = FakeMacOS(("disk7", "disk8"))
@@ -605,6 +608,7 @@ class OrchestrationTests(unittest.TestCase):
         )
         self.assertEqual(self.drive(fake, "bench", "--unmount", "disk7"), 0)
         fake.macos.unmount_disk.assert_called_once_with("/dev/disk7")
+        fake.macos.automount_inhibited.assert_called_once_with()
         self.assertTrue(fake.launches)
         for launch in fake.launches:
             self.assertIn("--readonly", launch)

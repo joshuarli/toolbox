@@ -18,7 +18,7 @@ Pass `diskN` or `/dev/diskN` on macOS, `sdb`, `nvme0n1`, `mmcblk0` or `/dev/<ide
 
 ## Reading a disk
 
-`info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` and `bench` accept `--unmount` to unmount the disk first and leave it unmounted, which gives the cleanest measurements on a freshly plugged-in drive; `qualify` always unmounts. `scan` continues past read errors and fails if it finds any.
+`info`, `scan` and `bench` accept any physical whole disk, including the internal one. They open it read-only and leave its volumes mounted, so other activity on the disk affects `bench` results. `scan` and `bench` accept `--unmount` to unmount the disk first and leave it unmounted, which gives the cleanest measurements on a freshly plugged-in drive; `qualify` always unmounts. Whenever a command works on an unmounted disk it first inhibits hotplug automounting (a per-process marker under `/run/tool-disk-automount-inhibit/` on Linux, removed when the command exits), so an automounter cannot remount the disk mid-run; `scan` continues past read errors and fails if it finds any.
 
 Most USB bridges do not pass SMART through to macOS. `info` then reports it as unavailable, which says nothing about the disk's health. On Linux, `info` reads SMART through `smartctl` when it is installed; without it, or through a bridge that hides it, SMART is likewise reported unavailable. On Linux, `info` and the disk list also show a USB disk's negotiated link speed and bus path (root bus, hub, port) from sysfs when available, which separates a slow stick from a slow port or hub.
 

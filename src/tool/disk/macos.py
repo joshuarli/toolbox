@@ -10,6 +10,7 @@ binaries that do not exist there.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import plistlib
@@ -17,7 +18,7 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
@@ -230,6 +231,12 @@ def unmount_disk(device_node: str) -> None:
         raise DiskError("could not execute diskutil unmountDisk") from exc
     if returncode != 0:
         raise DiskError(f"could not unmount {device_node}")
+
+
+@contextlib.contextmanager
+def automount_inhibited() -> Generator[None]:
+    """No hotplug automounter races raw access on macOS."""
+    yield
 
 
 def flush_device_cache(raw_node: str) -> bool:

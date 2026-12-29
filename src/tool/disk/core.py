@@ -10,6 +10,7 @@ which speaks the same helper shapes.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import enum
 import json
 import re
@@ -944,14 +945,17 @@ def _run_read_only(args: argparse.Namespace, command: str, tests: Callable[[Disk
         print_disk(target.info)
         if args.unmount:
             print("\nREAD ONLY: nothing is written. The disk is unmounted first and left unmounted.")
-            backend.unmount_disk(target.info.device_node)
 
             def revalidate(current: Target) -> None:
                 _revalidate_unmounted(current, require_readable)
         else:
             print("\nREAD ONLY: nothing is written, and mounted volumes stay mounted.")
             revalidate = revalidate_readable
-        results = execute_suite(target, environment.fio_path, tests(target.info), revalidate, keep_going=True)
+        inhibit = backend.automount_inhibited() if args.unmount else contextlib.nullcontext()
+        with inhibit:
+            if args.unmount:
+                backend.unmount_disk(target.info.device_node)
+            results = execute_suite(target, environment.fio_path, tests(target.info), revalidate, keep_going=True)
         entries.append((target, results))
         _finish(target, results)
     passed = all(result.passed for _target, results in entries for result in results)
@@ -993,23 +997,24 @@ def _qualify_one(
         )
     confirm_target(info.identifier, verify_only=verify_only)
     revalidate_erasable(target)
-    backend.unmount_disk(info.device_node)
-    if not backend.is_raw_device(info.raw_node):
-        raise SafetyError(f"raw device is unavailable: {info.raw_node}")
+    with backend.automount_inhibited():
+        backend.unmount_disk(info.device_node)
+        if not backend.is_raw_device(info.raw_node):
+            raise SafetyError(f"raw device is unavailable: {info.raw_node}")
 
-    if verify_only:
-        tests = verify_only_tests(info, sampled=sampled)
-    else:
-        tests = [
-            *read_benchmarks(args.seconds),
-            *write_benchmarks(args.seconds),
-            *integrity_tests(info, sampled=sampled),
-        ]
-    results = execute_suite(
-        target, environment.fio_path, tests, revalidate_unmounted, keep_going=verify_only
-    )
-    if not verify_only and all(result.passed for result in results):
-        results.append(flush_target(target))
+        if verify_only:
+            tests = verify_only_tests(info, sampled=sampled)
+        else:
+            tests = [
+                *read_benchmarks(args.seconds),
+                *write_benchmarks(args.seconds),
+                *integrity_tests(info, sampled=sampled),
+            ]
+        results = execute_suite(
+            target, environment.fio_path, tests, revalidate_unmounted, keep_going=verify_only
+        )
+        if not verify_only and all(result.passed for result in results):
+            results.append(flush_target(target))
 
     passed = _finish(target, results)
     if not passed:

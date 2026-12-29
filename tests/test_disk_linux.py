@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +15,28 @@ from tool.disk.core import (
     print_disk,
     whole_disk_for_identifier,
 )
+
+
+def test_automount_inhibited_leaves_own_marker_only_during_the_block(tmp_path: Path) -> None:
+    inhibit_dir = tmp_path / "inhibit"
+    other = inhibit_dir / "999999"
+    _write(other, "")
+    commands: list[list[str]] = []
+
+    def run_privileged(argv: list[str]) -> int:
+        commands.append(argv)
+        return subprocess.run(argv, check=False).returncode
+
+    with patch.object(linux, "AUTOMOUNT_INHIBIT_DIR", inhibit_dir), patch.object(
+        linux, "run_privileged", run_privileged
+    ):
+        with linux.automount_inhibited():
+            assert set(inhibit_dir.iterdir()) == {other, inhibit_dir / str(os.getpid())}
+        assert set(inhibit_dir.iterdir()) == {other}
+        with pytest.raises(RuntimeError, match="boom"), linux.automount_inhibited():
+            raise RuntimeError("boom")
+        assert set(inhibit_dir.iterdir()) == {other}
+    assert commands[0][:2] == ["mkdir", "-p"]
 
 
 def _write(path: Path, text: str) -> None:
