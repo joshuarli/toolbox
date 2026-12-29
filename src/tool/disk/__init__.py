@@ -71,6 +71,11 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="verify data written by a previous qualification without rewriting it",
     )
+    qualify.add_argument(
+        "--sampled",
+        action="store_true",
+        help="write and verify sampled regions (~2%% of capacity) instead of the full disk; much faster on large disks, not a full erase",
+    )
 
 
 def run(args: argparse.Namespace) -> int:

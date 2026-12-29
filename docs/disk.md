@@ -10,6 +10,7 @@
 | `tool disk bench` | Measure 1 MiB sequential and 4 KiB random reads. | No |
 | `tool disk qualify` | Benchmark, then write and verify the full capacity. | **Erases it** |
 | `tool disk qualify --verify-only` | Check the data an earlier qualification wrote. | No |
+| `tool disk qualify --sampled` | Benchmark, then write and verify sampled regions (~2% of capacity). | **Overwrites sampled regions** |
 
 Requires macOS 26 or newer, or Linux. Every command except the list and `info` also needs `fio` 3.42 or newer (`brew install fio` on macOS, your package manager on Linux) and root privileges through `sudo` or `doas`.
 
@@ -34,6 +35,8 @@ Before each workload it checks that:
 - no partition, or APFS volume stored on the disk, is mounted
 
 After the performance workloads, `qualify` writes data across the whole device and verifies it with CRC32C. Capacity that is not a multiple of 1 MiB gets a separate `-tail` pass, and a pass fails unless it covered every byte. Each run uses a new random seed, so a disk that silently ignores writes cannot pass on data from an earlier run. Verification continues past bad blocks and prints a line for each. Finally the device's write cache is flushed; a device without that command is noted, not failed.
+
+`--sampled` trades completeness for time on large disks: the integrity pass writes and verifies about 2% of the capacity in 20 regions spread across the device, including the final region at the very end, instead of every byte. It keeps the benchmarks and the fresh-seed verification, and the output states the sampled percentage, but it is not a full erase and cannot prove unsampled blocks. Small disks (512 MiB or less) are always covered in full. `--verify-only --sampled` re-checks the same sampled regions after a power cycle.
 
 Ctrl-C waits for fio to stop, then exits 130 without a report. An interrupted `qualify` leaves the disk partly overwritten and unmounted.
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import tempfile
 import unittest
@@ -353,6 +354,34 @@ def test_extents_cover_every_byte_once(size):
     assert position == size
 
 
+def test_sampled_extents_cover_about_two_percent_in_regions():
+    info = disk.DiskInfo.from_plist(_plist_dict(TotalSize=100 * 1024**3))
+    extents = disk.sampled_extents(info)
+    assert len(extents) == 20
+    covered = sum(extent.size for _suffix, extent in extents)
+    assert 0.01 < covered / info.total_size < 0.03
+    starts = [extent.offset for _suffix, extent in extents]
+    assert starts == sorted(starts)
+    for (_left_suffix, left), (_right_suffix, right) in itertools.pairwise(extents):
+        assert left.offset + left.size <= right.offset
+    last = extents[-1][1]
+    assert last.offset + last.size <= info.total_size
+    assert info.total_size - (last.offset + last.size) < disk.MIB
+
+
+def test_sampled_extents_fall_back_to_full_for_small_disks():
+    info = disk.DiskInfo.from_plist(_plist_dict(TotalSize=256 * disk.MIB))
+    assert disk.sampled_extents(info) == disk.full_capacity_extents(info)
+
+
+def test_sampled_integrity_tests_are_named_and_verify():
+    info = disk.DiskInfo.from_plist(_plist_dict(TotalSize=100 * 1024**3))
+    tests = disk.integrity_tests(info, sampled=True)
+    assert len(tests) == 20
+    assert tests[0].name == "sampled-integrity-sample1"
+    assert all(test.verification is disk.Verification.WRITE_THEN_READ for test in tests)
+
+
 def test_each_qualification_writes_a_different_seed():
     info = disk.DiskInfo.from_plist(_plist_dict())
     seeds = {test.seed for _ in range(8) for test in disk.integrity_tests(info)}
@@ -579,6 +608,10 @@ class OrchestrationTests(unittest.TestCase):
         self.assertTrue(fake.launches)
         for launch in fake.launches:
             self.assertIn("--readonly", launch)
+
+    def test_sampled_qualify_passes(self) -> None:
+        fake = FakeMacOS()
+        self.assertEqual(self.drive(fake, "qualify", "--sampled", "disk7"), 0)
 
     def test_verify_only_never_writes(self) -> None:
         fake = FakeMacOS()

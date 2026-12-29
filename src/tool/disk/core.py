@@ -517,6 +517,30 @@ def write_benchmarks(seconds: int) -> list[FioTest]:
     ]
 
 
+def sampled_extents(info: DiskInfo) -> list[tuple[str, Extent]]:
+    """Cover about 2% of the device in 20 regions spread across it, tail included.
+
+    Small disks fall back to full-capacity extents, where sampling saves little.
+    """
+    if info.total_size <= 512 * MIB:
+        return full_capacity_extents(info)
+    regions = 20
+    budget = min(info.total_size // 50, 8 * 1024 * MIB)
+    region_size = budget // regions
+    region_size -= region_size % MIB
+    if region_size <= 0:
+        return full_capacity_extents(info)
+    stride = info.total_size // regions
+    extents: list[tuple[str, Extent]] = []
+    for index in range(regions):
+        start = info.total_size - region_size if index == regions - 1 else index * stride
+        start -= start % MIB
+        if start + region_size > info.total_size:
+            continue
+        extents.append((f"-sample{index + 1}", Extent(start, region_size, MIB)))
+    return extents or full_capacity_extents(info)
+
+
 def scan_tests(info: DiskInfo) -> list[FioTest]:
     return [
         FioTest(f"full-read{suffix}", Direction.READ, extent.block_size, extent=extent)
@@ -524,32 +548,36 @@ def scan_tests(info: DiskInfo) -> list[FioTest]:
     ]
 
 
-def integrity_tests(info: DiskInfo) -> list[FioTest]:
+def integrity_tests(info: DiskInfo, sampled: bool = False) -> list[FioTest]:
     """Write and verify with a fresh seed, so blocks left by an earlier run fail."""
     seed = secrets.randbits(31)
+    prefix = "sampled-integrity" if sampled else "full-integrity"
+    extents = sampled_extents(info) if sampled else full_capacity_extents(info)
     return [
         FioTest(
-            f"full-integrity{suffix}",
+            f"{prefix}{suffix}",
             Direction.WRITE,
             extent.block_size,
             extent=extent,
             verification=Verification.WRITE_THEN_READ,
             seed=seed,
         )
-        for suffix, extent in full_capacity_extents(info)
+        for suffix, extent in extents
     ]
 
 
-def verify_only_tests(info: DiskInfo) -> list[FioTest]:
+def verify_only_tests(info: DiskInfo, sampled: bool = False) -> list[FioTest]:
+    prefix = "verify-sampled" if sampled else "verify-only"
+    extents = sampled_extents(info) if sampled else full_capacity_extents(info)
     return [
         FioTest(
-            f"verify-only{suffix}",
+            f"{prefix}{suffix}",
             Direction.WRITE,
             extent.block_size,
             extent=extent,
             verification=Verification.READ_EXISTING,
         )
-        for suffix, extent in full_capacity_extents(info)
+        for suffix, extent in extents
     ]
 
 
@@ -946,13 +974,23 @@ def _qualify_one(
     args: argparse.Namespace,
     environment: preflight.PreflightInfo,
     verify_only: bool,
+    sampled: bool = False,
 ) -> list[TestResult]:
     info = target.info
     print_disk(info)
     if verify_only:
         print("\nVERIFY ONLY: fio will read and check data from a previous qualification.")
+    elif sampled:
+        print("\nWARNING: THIS WILL OVERWRITE THE SAMPLED REGIONS OF THE DEVICE.")
     else:
         print("\nWARNING: THIS WILL DESTROY ALL DATA ON THE DEVICE.")
+    if sampled:
+        regions = sampled_extents(info)
+        covered = sum(extent.size for _suffix, extent in regions)
+        print(
+            f"SAMPLED: the integrity pass covers {covered / info.total_size * 100:.1f}% "
+            f"of capacity in {len(regions)} regions; this is not a full erase or full verification."
+        )
     confirm_target(info.identifier, verify_only=verify_only)
     revalidate_erasable(target)
     backend.unmount_disk(info.device_node)
@@ -960,9 +998,13 @@ def _qualify_one(
         raise SafetyError(f"raw device is unavailable: {info.raw_node}")
 
     if verify_only:
-        tests = verify_only_tests(info)
+        tests = verify_only_tests(info, sampled=sampled)
     else:
-        tests = [*read_benchmarks(args.seconds), *write_benchmarks(args.seconds), *integrity_tests(info)]
+        tests = [
+            *read_benchmarks(args.seconds),
+            *write_benchmarks(args.seconds),
+            *integrity_tests(info, sampled=sampled),
+        ]
     results = execute_suite(
         target, environment.fio_path, tests, revalidate_unmounted, keep_going=verify_only
     )
@@ -976,23 +1018,30 @@ def _qualify_one(
     if passed and not verify_only:
         print("\nTo check that the data survives a power cycle:")
         for line in backend.reinsert_instructions(info):
+            if sampled:
+                line = line.replace("--verify-only", "--verify-only --sampled")
             print(f"  {line}")
     return results
 
 
 def qualify(args: argparse.Namespace) -> int:
     verify_only = bool(args.verify_only)
+    sampled = bool(args.sampled)
     _require_positive_seconds(args.seconds)
     environment = preflight.run_preflight()
     check_report_path(args.report)
     targets = select_targets(args.disk, require_erasable)
     entries: list[tuple[Target, list[TestResult]]] = []
     for target in targets:
-        results = _qualify_one(target, args, environment, verify_only)
+        results = _qualify_one(target, args, environment, verify_only, sampled=sampled)
         entries.append((target, results))
     passed = all(result.passed for _target, results in entries for result in results)
     if args.report is not None:
-        command = "qualify --verify-only" if verify_only else "qualify"
+        command = "qualify"
+        if verify_only:
+            command += " --verify-only"
+        if sampled:
+            command += " --sampled"
         write_report(args.report, command, entries, environment)
     return 0 if passed else 1
 
