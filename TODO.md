@@ -13,16 +13,6 @@ Next: 68
 - **Fix with:** none
 - **Effort:** M
 
-### TOOL-67 · P2 · launcher dispatch and Makefile orchestration into XSH/Buildlib; shell only for runtime bootstrap; prune CI Python/uv
-
-- **Area:** python-exit · build
-- **Where:** packaging/scripts/tool, Makefile, scripts/tasks.xsh, .github/workflows, pyproject.toml
-- **Problem:** Reopens TOOL-61 in part. Dispatch logic and Makefile lint/test orchestration still live in POSIX shell; CI still provisions CPython/uv for ordinary checks that no longer need Python.
-- **Recommendation:** Minimal sh bootstrap acquires the pinned runtime and execs an XSH dispatcher (frozen help + routing + errors in XSH). Makefile lint/test become thin Buildlib catalog invocations (scripts/tasks.xsh) with orchestration in XSH. Remove CPython/uv provisioning from CI jobs that only run native checks; keep uv only where building the wheel is the job.
-- **Acceptance:** Fresh venv wheel install still runs tool with no Python involved; make lint/test pass via Buildlib tasks; CI ordinary jobs run without Python provisioning; Linux FFmpeg failure resolved without weakening acceptance (separate evidence).
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-41 · P3 · disk commands have never run against physical media
 
 - **Area:** disk · qualification
