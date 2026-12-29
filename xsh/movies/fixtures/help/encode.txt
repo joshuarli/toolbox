@@ -1,0 +1,29 @@
+usage: tool movies encode [-h] [--hdr-policy {abort,retag,tonemap}]
+                          [--no-crop] [-y] [--delete] [--in-place]
+                          [--tmp-dir TMP_DIR] [--progress {auto,live,plain}]
+                          {hq,hq-720,sq-720,web,uhq,x265-hq} paths [paths ...]
+
+positional arguments:
+  {hq,hq-720,sq-720,web,uhq,x265-hq}
+                        encoding preset
+  paths                 files or directories to encode
+
+options:
+  -h, --help            show this help message and exit
+  --hdr-policy {abort,retag,tonemap}
+                        how to handle HDR-tagged sources (default: abort)
+  --no-crop             disable automatic black-border detection and cropping
+                        (default: False)
+  -y, --yes             force encoding sources that would otherwise be skipped
+                        as already decent (default: False)
+  --delete              delete the source only after structural, fidelity and
+                        savings checks (default: False)
+  --in-place            replace the source MP4 only after structural, fidelity
+                        and savings checks (default: False)
+  --tmp-dir TMP_DIR     scratch directory for destructive encodes; defaults to
+                        staging beside the destination (default: None)
+  --progress {auto,live,plain}
+                        progress renderer; live forces ANSI in-place updates
+                        (default: auto)
+
+Examples: tool movies encode hq movie.mkv Full reference: tool --help.

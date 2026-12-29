@@ -2,6 +2,7 @@
 ##! subcommands to the XSH libraries; other subcommands still run
 ##! under Python.
 
+use encode
 use helptexts
 use library
 use loudnorm
@@ -357,6 +358,101 @@ if argv[0] == "scan" {
     match verified.process_paths_cmd("ffmpeg", paths, swift_source, sub == "optimize", in_place) {
       Ok(code) => exit code,
       Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  }
+} else if argv[0] == "encode" {
+  var preset = ""
+  var paths: List[Path] = []
+  var hdr_policy = "abort"
+  var progress_mode = "auto"
+  var assume_yes = false
+  var no_crop = false
+  var delete_source = false
+  var in_place = false
+  var tmp_dir: Path? = null
+  var extras: List[Str] = []
+  var i = 1
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      print_help(helptexts.HELP_ENCODE)
+      exit 0
+    } else if !options_done and token == "--no-crop" {
+      no_crop = true
+    } else if !options_done and (token == "-y" or token == "--yes") {
+      assume_yes = true
+    } else if !options_done and token == "--delete" {
+      delete_source = true
+    } else if !options_done and token == "--in-place" {
+      in_place = true
+    } else if !options_done and (token == "--hdr-policy" or token.starts_with("--hdr-policy=") or token == "--tmp-dir" or token.starts_with("--tmp-dir=") or token == "--progress" or token.starts_with("--progress=")) {
+      var value = ""
+      var inline = token.split("=")
+      if inline.len() == 2 {
+        value = inline[1]
+      } else if i + 1 < argv.len() {
+        i += 1
+        value = argv[i]
+      } else {
+        fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", f"argument {token}: expected one argument")
+      }
+      if token.starts_with("--hdr-policy") {
+        if value == "abort" or value == "retag" or value == "tonemap" {
+          hdr_policy = value
+        } else {
+          fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", f"argument --hdr-policy: invalid choice: '{value}' (choose from abort, retag, tonemap)")
+        }
+      } else if token.starts_with("--tmp-dir") {
+        tmp_dir = Path(value)
+      } else if value == "auto" or value == "live" or value == "plain" {
+        progress_mode = value
+      } else {
+        fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", f"argument --progress: invalid choice: '{value}' (choose from auto, live, plain)")
+      }
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", f"unrecognized arguments: {token}")
+    } else if preset == "" {
+      preset = token
+    } else {
+      paths += [Path(token)]
+    }
+    i += 1
+  }
+  if preset == "" and paths.is_empty() {
+    fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", "the following arguments are required: preset, paths")
+  }
+  if preset == "" {
+    fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", "the following arguments are required: preset")
+  }
+  if !(preset in encode.PRESET_NAMES) {
+    fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", f"argument preset: invalid choice: '{preset}' (choose from {encode.PRESET_NAMES.join(separator: ", ")})")
+  }
+  if paths.is_empty() {
+    fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", "the following arguments are required: paths")
+  }
+  let args = encode.EncodeArgs(
+    preset: preset,
+    paths: paths,
+    hdr_policy: hdr_policy,
+    assume_yes: assume_yes,
+    no_crop: no_crop,
+    delete_source: delete_source,
+    in_place: in_place,
+    tmp_dir: tmp_dir,
+    progress_mode: progress_mode,
+  )
+  match encode.run_from_args(args) {
+    Ok(code) => exit code,
+    Err(message) => {
+      if message.starts_with("usage:") {
+        fail_usage(helptexts.USAGE_ENCODE, "tool movies encode", message[6..])
+      } else {
         eprint $message
         exit 1
       }

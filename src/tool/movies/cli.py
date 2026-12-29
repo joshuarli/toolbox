@@ -2,16 +2,10 @@ import argparse
 from pathlib import Path
 
 from tool.help import CommandParser
-from tool.movies.presets import PRESETS
 
 
 def cmd_encode(args: argparse.Namespace) -> None:
-    from tool.movies import encode
-
-    try:
-        encode.run_from_args(args)
-    except ValueError as e:
-        args.parser.error(str(e))
+    raise SystemExit("tool movies encode runs through the native entry")
 
 
 def cmd_prepare(args: argparse.Namespace) -> None:
@@ -36,7 +30,7 @@ def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:
         help="legacy preset encoder; use optimize or convert for verified output",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("preset", choices=PRESETS.keys(), help="encoding preset")
+    p.add_argument("preset", choices=("hq", "hq-720", "sq-720", "web", "uhq", "x265-hq"), help="encoding preset")
     p.add_argument("paths", nargs="+", type=Path, help="files or directories to encode")
     p.add_argument(
         "--hdr-policy",

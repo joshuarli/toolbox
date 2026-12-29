@@ -6,7 +6,7 @@ cli main() {
     "##! xsh/run xsh/movies/fixtures/gen_help.xsh after any wording change.",
     "",
   ]
-  for name in ["scan", "merge-srt", "mkvtomp4", "loudnorm", "generate-library", "generate-library-generate", "generate-library-fetch", "prepare", "optimize", "convert", "inspect", "compare"] {
+  for name in ["scan", "merge-srt", "mkvtomp4", "loudnorm", "generate-library", "generate-library-generate", "generate-library-fetch", "prepare", "optimize", "convert", "inspect", "compare", "encode"] {
     let text = (fixtures / f"{name}.txt").read_text()?
     let usage = text.split("\n\n")[0]
     let const_name = name.split("-").join(separator: "_").upper()

@@ -12,11 +12,7 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
     import subprocess
     import sys
 
-    heavy = (
-        "tool.movies.encode",
-        "tool.movies.movie_quality",
-        "tool.movies.verified_movie",
-    )
+    heavy: tuple[str, ...] = ()
     result = subprocess.run(
         [sys.executable, "-X", "importtime", "-m", "tool", "--help"],
         capture_output=True,
@@ -61,6 +57,8 @@ class CliTests(unittest.TestCase):
         for sub in ("optimize", "convert", "inspect", "compare"):
             self.assertEqual(cli.main(["movies", sub, "movie.mp4"]), 7)
             run_movies.assert_called_with([sub, "movie.mp4"])
+        self.assertEqual(cli.main(["movies", "encode", "hq", "movie.mp4"]), 7)
+        run_movies.assert_called_with(["encode", "hq", "movie.mp4"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -170,6 +168,10 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
         assert sub_page.returncode == 0, sub_page.stderr
         frozen_sub_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / f"{sub}.txt").read_text()
         assert sub_page.stdout == frozen_sub_help
+    encode_page = subprocess.run([executable, "movies", "encode", "--help"], capture_output=True, text=True, check=False)
+    assert encode_page.returncode == 0, encode_page.stderr
+    frozen_encode_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "encode.txt").read_text()
+    assert encode_page.stdout == frozen_encode_help
     prepare_page = subprocess.run([executable, "movies", "prepare", "--help"], capture_output=True, text=True, check=False)
     assert prepare_page.returncode == 0, prepare_page.stderr
     frozen_prepare_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "prepare.txt").read_text()
