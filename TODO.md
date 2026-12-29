@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-53 · P3 · port movies scan-encodes to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/scan_encodes.py, src/tool/movies/cli.py
-- **Problem:** scan-encodes is a read-only directory scan built on probe parsing; still Python-dispatched.
-- **Recommendation:** Port scan-encodes as an XSH entry subcommand under a movies entry; route dispatch in cli.py for ported subcommands; delete Python module + tests.
-- **Acceptance:** Native tests + CLI parity (help/errors) pass; make test shrinks accordingly.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-54 · P3 · port movies merge-srt to XSH
 
 - **Area:** python-exit
