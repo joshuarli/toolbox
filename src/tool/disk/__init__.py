@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from enum import StrEnum
 from pathlib import Path
 
 __all__ = ["configure_parser", "run"]
@@ -11,6 +12,14 @@ _INTERRUPT = (
     "Ctrl-C stops after fio finishes its current I/O, writes no report and exits 130; "
     "a second Ctrl-C exits without waiting."
 )
+
+
+class ShredMode(StrEnum):
+    NAIVE = "naive"
+    OVERWRITE = "overwrite"
+    PROBE = "probe"
+    ERASE = "erase"
+    RECOVER = "recover"
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
@@ -35,7 +44,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     shred = commands.add_parser(
         "shred",
         example="tool disk shred sdg",
-        help="SHRED a removable or external disk with device erase when supported",
+        help="scramble disk metadata by default (data remains recoverable)",
     )
     info.description = "Show identity, geometry, transport and SMART status without writing."
     scan.description = f"Read every byte without writing and report I/O errors. {_INTERRUPT}"
@@ -45,7 +54,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         f"{_INTERRUPT} An interrupted run leaves the disk partly overwritten and unmounted."
     )
     shred.description = (
-        "SHRED a removable or external disk with its built-in enhanced erase when supported. "
+        "Naive mode destroys partition maps and scatters random writes. Data remains recoverable. "
         "Use --overwrite for a slower host zero pass and complete read-back. An interrupted device erase "
         "may leave ATA Security enabled; --recover clears only toolbox's temporary password."
     )
@@ -57,6 +66,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
             help="whole disk identifier(s): disk4, sdb or /dev/sdb; repeat for multiple disks (omit for interactive picker)",
         )
     erase_mode = shred.add_mutually_exclusive_group()
+    erase_mode.add_argument(
+        "--naive", action="store_true", help="scramble disk and partition edges plus scattered regions (default)"
+    )
+    erase_mode.add_argument(
+        "--ata", action="store_true", help="request ATA Enhanced Security Erase on a supported drive"
+    )
     erase_mode.add_argument(
         "--overwrite",
         action="store_true",

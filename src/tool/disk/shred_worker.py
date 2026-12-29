@@ -1,12 +1,15 @@
-"""Perform one verified zero-overwrite pass on a raw disk as a privileged worker."""
+"""Run privileged disk shred operations."""
 
 from __future__ import annotations
 
 import errno
 import os
+import secrets
 import sys
 import time
 from collections.abc import Callable, Sequence
+
+from tool.disk import ShredMode
 
 CHUNK_BYTES = 8 * 1024 * 1024
 REVALIDATE_BYTES = 1024 * 1024 * 1024
@@ -26,13 +29,49 @@ class Failures:
             self.samples += 1
 
 
-def _write_all(fd: int, zeros: memoryview, offset: int) -> None:
+def _write_all(fd: int, data: memoryview, offset: int) -> None:
     written = 0
-    while written < len(zeros):
-        count = os.pwrite(fd, zeros[written:], offset + written)
+    while written < len(data):
+        count = os.pwrite(fd, data[written:], offset + written)
         if count <= 0:
             raise OSError(errno.EIO, "zero-length write")
         written += count
+
+
+def _naive_ranges(size: int, block: int, partitions: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Plan disjoint, block-aligned half-open byte intervals before writing."""
+    from tool.disk.errors import SafetyError
+
+    if block <= 0 or size <= 0 or size % block:
+        raise SafetyError("invalid disk geometry")
+    ranges = []
+
+    def edges(start: int, length: int, width: int) -> None:
+        if start < 0 or length <= 0 or start + length > size or start % block or length % block:
+            raise SafetyError(f"invalid partition geometry at byte {start}")
+        span = min(length, max(1, width // block) * block)
+        ranges.extend([(start, start + span), (start + length - span, start + length)])
+
+    edges(0, size, 8 * 1024 * 1024)
+    for offset, length in partitions:
+        edges(offset, length, 2 * 1024 * 1024)
+
+    blocks = size // block
+    span = max(1, 256 * 1024 // block)
+    regions = min(256, blocks // span)
+    for index in range(regions):
+        first = index * blocks // regions
+        limit = (index + 1) * blocks // regions
+        start = first + secrets.randbelow(limit - first - span + 1)
+        ranges.append((start * block, (start + span) * block))
+
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def _progress(label: str, completed: int, total: int) -> None:
@@ -122,14 +161,14 @@ def _ata_probe(raw_node: str) -> int:
     return 0
 
 
-def _ata_action(raw_node: str, mode: str) -> int:
+def _ata_action(raw_node: str, mode: ShredMode) -> int:
     from tool.disk import ata
 
     try:
-        if mode == "erase":
+        if mode is ShredMode.ERASE:
             ata.with_device(raw_node, lambda fd: ata.enhanced_erase(fd, print), writable=True)
             print("DEVICE ERASE COMPLETE: ATA Enhanced Security Erase finished.")
-        elif mode == "recover":
+        elif mode is ShredMode.RECOVER:
             ata.with_device(raw_node, lambda fd: ata.recover_enhanced_erase(fd, print), writable=True)
         else:
             raise ValueError(f"unsupported ATA action: {mode}")
@@ -148,11 +187,12 @@ def run(
     raw_node: str,
     size_text: str,
     block_size_text: str,
-    mode: str = "overwrite",
+    mode_text: str,
 ) -> int:
     from tool.disk import core
 
     try:
+        mode = ShredMode(mode_text)
         attachment_id = int(attachment_text)
         expected_size = int(size_text)
         expected_block_size = int(block_size_text)
@@ -167,7 +207,7 @@ def run(
     except (ValueError, OSError, core.DiskError) as exc:
         print(f"ERROR: cannot open the selected disk for shredding: {exc}", file=sys.stderr)
         return 2
-    if mode == "probe":
+    if mode is ShredMode.PROBE:
         try:
             core.revalidate_erasable(target)
         except core.DiskError as exc:
@@ -179,9 +219,9 @@ def run(
     except core.DiskError as exc:
         print(f"ERROR: cannot access the selected disk for shredding: {exc}", file=sys.stderr)
         return 2
-    if mode in {"erase", "recover"}:
+    if mode in {ShredMode.ERASE, ShredMode.RECOVER}:
         return _ata_action(raw_node, mode)
-    if mode != "overwrite":
+    if mode not in {ShredMode.NAIVE, ShredMode.OVERWRITE}:
         print(f"ERROR: unsupported shred mode: {mode}", file=sys.stderr)
         return 2
     try:
@@ -191,6 +231,26 @@ def run(
         return 2
     try:
         revalidate = _revalidator(identifier, attachment_id, raw_node, expected_size, expected_block_size)
+        if mode is ShredMode.NAIVE:
+            ranges = _naive_ranges(expected_size, expected_block_size, core.backend.partition_ranges(identifier))
+            revalidate()
+            chunk = max(1, CHUNK_BYTES // expected_block_size) * expected_block_size
+            written = 0
+            next_check = REVALIDATE_BYTES
+            for start, end in ranges:
+                for offset in range(start, end, chunk):
+                    if written >= next_check:
+                        revalidate()
+                        next_check = written + REVALIDATE_BYTES
+                    length = min(chunk, end - offset)
+                    _write_all(fd, memoryview(os.urandom(length)), offset)
+                    written += length
+            os.fsync(fd)
+            revalidate()
+            if not core.backend.flush_device_cache(raw_node):
+                print("NOTE: the device does not support a cache flush.")
+            print(f"NAIVE SHRED COMPLETE: wrote {written} of {expected_size} bytes. Data may be recoverable.")
+            return 0
         revalidate()
         write_failures = _run_pass(
             fd,
@@ -218,7 +278,7 @@ def run(
             verify=True,
         )
     except (OSError, core.DiskError) as exc:
-        print(f"ERROR: shredding stopped before verification completed: {exc}", file=sys.stderr)
+        print(f"ERROR: shredding stopped before completion: {exc}", file=sys.stderr)
         return 2
     finally:
         os.close(fd)
@@ -232,8 +292,8 @@ def run(
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if len(arguments) not in (5, 6):
-        print("internal disk shred worker requires five arguments and an optional mode", file=sys.stderr)
+    if len(arguments) != 6:
+        print("internal disk shred worker requires five arguments and a mode", file=sys.stderr)
         return 2
     return run(*arguments)
 

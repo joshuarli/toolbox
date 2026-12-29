@@ -23,9 +23,9 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tool.disk import ShredMode, preflight
 from tool.disk import linux as _linux_backend
 from tool.disk import macos as _macos_backend
-from tool.disk import preflight
 from tool.disk.errors import DiskError, SafetyError
 
 backend = _macos_backend if sys.platform == "darwin" else _linux_backend
@@ -1082,15 +1082,15 @@ def shred(args: argparse.Namespace) -> int:
         if args.recover:
             print("\nRecovery clears toolbox's temporary ATA password. It does not confirm an interrupted erase completed.")
             confirm_recovery_target(info.identifier)
-            mode = "recover"
+            mode = ShredMode.RECOVER
         elif args.overwrite:
             print(
                 "\nSHRED: one host zero-overwrite pass, then a complete read-back verification. "
                 "This can take hours on a large disk and cannot clear hidden or remapped sectors."
             )
             confirm_shred_target(info.identifier)
-            mode = "overwrite"
-        else:
+            mode = ShredMode.OVERWRITE
+        elif args.ata:
             probe = [
                 sys.executable,
                 "-I",
@@ -1101,7 +1101,7 @@ def shred(args: argparse.Namespace) -> int:
                 info.raw_node,
                 str(info.total_size),
                 str(info.block_size),
-                "probe",
+                ShredMode.PROBE.value,
             ]
             if backend.run_privileged(probe) != 0:
                 print("No erase command was issued. Use --overwrite only if the slower host write is acceptable.")
@@ -1112,7 +1112,15 @@ def shred(args: argparse.Namespace) -> int:
                 "an interrupted run may leave its temporary ATA password active."
             )
             confirm_shred_target(info.identifier)
-            mode = "erase"
+            mode = ShredMode.ERASE
+        else:
+            print(
+                "\nNAIVE SHRED destroys partition maps and overwrites disk and partition edges "
+                "plus scattered regions with random bytes. Data remains recoverable. "
+                "Use --overwrite for a full verified zero pass or --ata for firmware erase."
+            )
+            confirm_shred_target(info.identifier)
+            mode = ShredMode.NAIVE
         revalidate_erasable(target)
         with backend.automount_inhibited(info.identifier, target.registry_entry_id):
             backend.unmount_disk(info.device_node)
@@ -1129,7 +1137,7 @@ def shred(args: argparse.Namespace) -> int:
                 info.raw_node,
                 str(info.total_size),
                 str(info.block_size),
-                mode,
+                mode.value,
             ]
             status = backend.run_privileged(worker)
         print("The disk is left unmounted.")

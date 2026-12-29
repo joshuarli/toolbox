@@ -26,7 +26,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 
 ## Invariants
 
-- `disk qualify` and `disk shred` run only on physical removable or external whole disks on macOS 26+ or Linux and leave the target unmounted. `qualify` writes and verifies qualification data; `shred` uses ATA Enhanced Security Erase when supported, with host zeroing and read-back available only through `--overwrite`. Other `disk` commands open the disk read-only.
+- `disk qualify` and `disk shred` run only on physical removable or external whole disks on macOS 26+ or Linux and leave the target unmounted. `qualify` writes and verifies qualification data; `shred` defaults to partial random writes with recoverable data. `--ata` uses ATA Enhanced Security Erase when supported, with host zeroing and read-back available only through `--overwrite`. Other `disk` commands open the disk read-only.
 - `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires measured final holdout fidelity and the format and hardware validation, bounds growth to 3× the source, and stream-copies delivery-grade HEVC. Remux-only commands refuse video AVFoundation cannot decode. Neither uses a metadata quality heuristic.
 - `movies prepare` keeps every source file and publishes a re-encode of playable video only with measured holdout fidelity and 10% savings; otherwise it stream-copies the video.
 - All movie encode modes validate structure before publishing. Destructive modes require measured fidelity and savings; in-place publication never vacates the source path. New outputs are published without overwriting existing paths or exposing partially copied bytes.

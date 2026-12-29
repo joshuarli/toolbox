@@ -247,3 +247,17 @@ def test_privilege_prefix_prefers_root_then_sudo_then_doas() -> None:
         pytest.raises(DiskError, match="root privileges"),
     ):
         linux._privilege_prefix()
+
+
+def test_sysfs_4kn_uses_512_byte_sector_counts(tmp_path: Path) -> None:
+    _fake_usb_disk(tmp_path)
+    base = tmp_path / "sdb"
+    _write(base / "size", "8000000")
+    _write(base / "queue" / "logical_block_size", "4096")
+    _write(base / "sdb1" / "start", "2048")
+    _write(base / "sdb2" / "start", "6000000")
+    info = DiskInfo.from_plist(linux.disk_info_from_sysfs("sdb", tmp_path, mounts=[], smart_status=""))
+    assert info.total_size == 8000000 * 512
+    assert info.block_size == 4096
+    assert info.partitions[0].size == 5586912 * 512
+    assert linux.partition_ranges("sdb", tmp_path) == [(2048 * 512, 5586912 * 512), (6000000 * 512, 204800 * 512)]

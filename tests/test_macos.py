@@ -137,3 +137,9 @@ with (
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_partition_ranges_only_include_direct_slices() -> None:
+    entries = [{"BSD Name": name, "Base": 4096, "Size": 8192} for name in ("disk4s1", "disk4s1s2", "disk40s1")]
+    with patch.object(macos, "_load_plist", return_value=entries):
+        assert macos.partition_ranges("disk4") == [(4096, 8192)]

@@ -96,6 +96,25 @@ def disk_list_plist() -> dict[str, object]:
     return plist_command([DISKUTIL, "list", "-plist"])
 
 
+def partition_ranges(identifier: str) -> list[tuple[int, int]]:
+    """Return direct IOMedia partition offsets and lengths in bytes."""
+    entries = _load_plist([IOREG, "-a", "-r", "-c", "IOMedia", "-d", "1"])
+    if not isinstance(entries, list):
+        raise DiskError("invalid IOMedia list")
+    ranges = []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        name = entry.get("BSD Name")
+        if not isinstance(name, str) or not re.fullmatch(rf"{re.escape(identifier)}s\d+", name):
+            continue
+        start, size = entry.get("Base"), entry.get("Size")
+        if not isinstance(start, int) or not isinstance(size, int):
+            raise DiskError(f"cannot determine partition geometry for {name}")
+        ranges.append((start, size))
+    return ranges
+
+
 def registry_entry_id(identifier: str) -> int:
     """Return the I/O Registry ID of a whole disk; every attachment gets a new one."""
     entries = _load_plist([IOREG, "-a", "-r", "-c", "IOMedia", "-d", "1"])

@@ -20,7 +20,7 @@ LUKS markers and ext-family backup superblocks, and distinguish a missing partit
 map from an empty disk. Do not make partition-table repair or file extraction part
 of a read-only scan.
 
-`disk shred` uses ATA Enhanced Security Erase on supported Linux ATA/SAT devices;
+`disk shred` defaults to partial random overwrites. `--ata` uses ATA Enhanced Security Erase on supported Linux ATA/SAT devices;
 `--overwrite` remains a slower host zero pass plus full read-back verification.
 Multi-pass and cryptographic erase modes are CLI stubs. Expand protocol-aware
 device sanitize support while keeping host-addressable overwrite distinct from

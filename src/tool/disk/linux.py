@@ -127,6 +127,23 @@ def physical_disk_names(block_root: Path = SYS_BLOCK) -> list[str]:
     return [name for name in names if _is_whole_disk_name(name)]
 
 
+# Linux reports sysfs start and size in 512-byte sectors even on 4Kn disks.
+SECTOR_BYTES = 512
+
+
+def partition_ranges(identifier: str, block_root: Path = SYS_BLOCK) -> list[tuple[int, int]]:
+    """Return partition offsets and lengths in bytes."""
+    ranges = []
+    for name in partition_names(identifier, block_root):
+        base = block_root / identifier / name
+        start = _read_int(base / "start")
+        size = _read_int(base / "size")
+        if start is None or size is None:
+            raise DiskError(f"cannot determine partition geometry for {name}")
+        ranges.append((start * SECTOR_BYTES, size * SECTOR_BYTES))
+    return ranges
+
+
 def partition_names(identifier: str, block_root: Path = SYS_BLOCK) -> list[str]:
     """Return partition names belonging to a whole disk."""
     directory = block_root / identifier
@@ -297,7 +314,7 @@ def disk_info_from_sysfs(
         partition_entries.append(
             {
                 "DeviceIdentifier": name,
-                "Size": partition_sectors * logical_block,
+                "Size": partition_sectors * SECTOR_BYTES,
                 "MountPoint": mountpoint,
                 "FilesystemType": _mounted_filesystem(f"/dev/{name}") if mountpoint and mounts is None else "",
             }
@@ -318,7 +335,7 @@ def disk_info_from_sysfs(
         "BusProtocol": transport,
         "MediaName": _media_name(identifier, block_root),
         "MediaType": transport,
-        "TotalSize": sectors * logical_block,
+        "TotalSize": sectors * SECTOR_BYTES,
         "DeviceBlockSize": logical_block,
         "SolidState": solid_state,
         "SMARTStatus": _smart_status(identifier) if smart_status is None else smart_status,

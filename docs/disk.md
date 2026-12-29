@@ -11,7 +11,8 @@
 | `tool disk qualify` | Benchmark, then write and verify the full capacity. | **Erases it** |
 | `tool disk qualify --verify-only` | Check the data an earlier qualification wrote. | No |
 | `tool disk qualify --sampled` | Benchmark, then write and verify sampled regions (~2% of capacity). | **Overwrites sampled regions** |
-| `tool disk shred` | Run the drive's ATA Enhanced Security Erase when supported. | **Erases it** |
+| `tool disk shred` or `--naive` | Scramble partition maps, partition edges and scattered regions. Data may be recoverable. | **Destructive** |
+| `tool disk shred --ata` | Run the drive's ATA Enhanced Security Erase when supported. | **Erases it** |
 | `tool disk shred --overwrite` | Write one zero pass across the full capacity, then verify every byte by reading it back. | **Erases it** |
 
 Requires macOS 26 or newer, or Linux. `scan`, `bench` and `qualify` need `fio` 3.42 or newer (`brew install fio` on macOS, your package manager on Linux). `qualify` and `shred` need root privileges through `sudo` or `doas`; disk inspection, SMART status and erasing use toolbox code and do not call `smartctl` or TestDisk. `shred` also does not call `fio`.
@@ -26,9 +27,13 @@ Most USB bridges do not pass SMART through to macOS. `info` then reports it as u
 
 ## Shredding a disk
 
-By default, `shred` uses the drive's ATA Enhanced Security Erase through built-in Linux ATA pass-through. It first checks the device's reported support, security state and erase estimate; if the bridge blocks those commands, it refuses without writing. The firmware reports completion when its erase finishes. The command sets a temporary ATA password as required by the protocol. If interrupted after that password is set, reconnect the disk and run `tool disk shred --recover <identifier>` only for an erase started by toolbox; recovery clears the temporary password but does not prove that an interrupted erase finished. The exact `SHRED <identifier>` confirmation is required, and the disk is left unmounted.
+By default, `shred` (`--naive`) writes random bytes to the first and last 8 MiB of the disk, including typical MBR and primary and backup GPT locations. It also targets the first and last 2 MiB of each partition the OS reports before writing. It divides the disk into up to 256 equal regions and picks a random 256 KiB span in each. Overlaps count once. A large disk gets at most 80 MiB plus 4 MiB per partition. Small disks can be overwritten entirely.
 
-On systems without the supported ATA path, `--overwrite` selects one host zero pass, a cache flush and complete read-back verification. This can take hours on a large disk and cannot clear hidden or remapped sectors. Flash wear levelling can keep old copies outside the host-addressable range, so a host overwrite does not provide purge-level assurance. `--multi-pass` and `--crypto-erase` are explicit not-yet-implemented modes and refuse before modifying the disk.
+This mode flushes writes without reading them back. **Files and backup metadata may still be recoverable.** Use it to disrupt ordinary mounting, never to protect sensitive data. For example, `uv run tool disk shred /dev/sdg` requires typing `SHRED sdg` after checking the displayed disk identity. The disk stays unmounted.
+
+`shred --ata` uses the drive's ATA Enhanced Security Erase through built-in Linux ATA pass-through. It first checks the device's reported support, security state and erase estimate; if the bridge blocks those commands, it refuses without writing. The firmware reports completion when its erase finishes. The command sets a temporary ATA password as required by the protocol. If interrupted after that password is set, reconnect the disk and run `tool disk shred --recover <identifier>` only for an erase started by toolbox; recovery clears the temporary password but does not prove that an interrupted erase finished. The exact `SHRED <identifier>` confirmation is required, and the disk is left unmounted.
+
+`--overwrite` selects one host zero pass, a cache flush and complete read-back verification. This can take hours on a large disk and cannot clear hidden or remapped sectors. Flash wear levelling can keep old copies outside the host-addressable range, so a host overwrite does not provide purge-level assurance. `--multi-pass` and `--crypto-erase` are explicit not-yet-implemented modes and refuse before modifying the disk.
 
 ## Interpreting health results
 

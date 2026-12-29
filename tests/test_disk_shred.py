@@ -1,4 +1,5 @@
 import argparse
+import itertools
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -69,3 +70,80 @@ def test_unimplemented_modes_refuse_before_disk_selection(mode: str) -> None:
 
     preflight.check_platform.assert_called_once_with()
     select_targets.assert_not_called()
+
+
+@pytest.mark.parametrize(("flags", "modes"), [
+    ([], ["naive"]),
+    (["--naive"], ["naive"]),
+    (["--ata"], ["probe", "erase"]),
+    (["--overwrite"], ["overwrite"]),
+])
+def test_shred_requires_confirmation_and_unmount(flags: list[str], modes: list[str]) -> None:
+    from tool import cli
+
+    with (
+        patch.object(core.preflight, "check_platform"),
+        patch.object(core, "select_targets") as select,
+        patch.object(core, "print_disk"),
+        patch.object(core, "confirm_shred_target") as confirm,
+        patch.object(core, "revalidate_erasable"),
+        patch.object(core, "revalidate_unmounted") as unmounted,
+        patch.object(core, "backend") as backend,
+    ):
+        target = select.return_value
+        target.info.identifier = "sdg"
+        select.return_value = [target]
+        backend.run_privileged.return_value = 0
+        assert cli.main(["disk", "shred", *flags, "/dev/sdg"]) == 0
+        confirm.assert_called_once_with("sdg")
+        backend.unmount_disk.assert_called_once_with(target.info.device_node)
+        unmounted.assert_called_once_with(target)
+        assert [call.args[0][-1] for call in backend.run_privileged.call_args_list] == modes
+
+
+def test_naive_ranges_cover_maps_and_partition_edges_and_scatter_across_disk() -> None:
+    mib = core.MIB
+    size = 1024 * mib
+    with patch.object(shred_worker.secrets, "randbelow", return_value=0):
+        ranges = shred_worker._naive_ranges(size, 4096, [(100 * mib, 200 * mib)])
+    assert ranges[0][0] == 0
+    assert ranges[0][1] >= 8 * mib
+    assert ranges[-1][0] <= size - 8 * mib
+    assert ranges[-1][1] == size
+    assert (100 * mib, 102 * mib) in ranges
+    assert any(start <= 298 * mib and end >= 300 * mib for start, end in ranges)
+    assert all(start % 4096 == end % 4096 == 0 for start, end in ranges)
+    assert all(left[1] < right[0] for left, right in itertools.pairwise(ranges))
+    assert sum(end - start for start, end in ranges) <= 84 * mib
+    for region in range(256):
+        assert any(start <= region * 4 * mib < end for start, end in ranges)
+
+
+@pytest.mark.parametrize("partition", [(-512, 512), (1, 512), (512, 0), (512, 4096)])
+def test_naive_rejects_invalid_partition_before_writing(partition: tuple[int, int]) -> None:
+    with pytest.raises(core.SafetyError):
+        shred_worker._naive_ranges(4096, 512, [partition])
+
+
+@pytest.mark.parametrize("flush_error", [False, True])
+def test_naive_random_writes_and_flush(tmp_path: Path, flush_error: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "image"
+    size = 8192
+    path.write_bytes(bytes(size))
+    with (
+        patch.object(core, "disk_info") as disk_info,
+        patch.object(core, "revalidate_unmounted"),
+        patch.object(core.backend, "partition_ranges", return_value=[]),
+        patch.object(core.backend, "flush_device_cache") as flush,
+        patch.object(os, "urandom", return_value=b"r" * size) as random_bytes,
+    ):
+        info = disk_info.return_value
+        info.raw_node, info.total_size, info.block_size = str(path), size, 512
+        if flush_error:
+            flush.side_effect = core.DiskError("flush failed")
+        status = shred_worker.run("sdg", "42", str(path), str(size), "512", "naive")
+    random_bytes.assert_called_once_with(size)
+    assert path.read_bytes() == b"r" * size
+    flush.assert_called_once_with(str(path))
+    assert status == (2 if flush_error else 0)
+    assert ("NAIVE SHRED COMPLETE" in capsys.readouterr().out) != flush_error
