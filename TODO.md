@@ -13,16 +13,6 @@ Next: 68
 - **Fix with:** none
 - **Effort:** M
 
-### TOOL-65 · P1 · destructive commands must not be presented as qualified until P0 integrity gates pass
-
-- **Area:** disk · integration
-- **Where:** docs/disk.md, docs/disk-xsh.md, AGENTS.md, disk help texts, qualify/shred verdicts
-- **Problem:** Reopens TOOL-48 in part. TOOL-48 acceptance required fail-closed or explicit unqualified opt-in for unproven native destructive paths; docs and verdicts currently present qualify/shred as proven despite the integrity/flush defects above.
-- **Recommendation:** Until the integrity ticket acceptance passes, label native destructive paths unqualified in docs/help/verdicts and require the existing explicit confirmation flow without implying media qualification. Restore qualified presentation only with recorded gate evidence.
-- **Acceptance:** Docs/help/verdict text carries unqualified status; no qualified claim remains without evidence; recorded evidence flips wording when gates pass.
-- **Fix with:** none
-- **Effort:** S
-
 ### TOOL-66 · P1 · shred/ATA flush semantics: typed outcomes, no swallowed refusals
 
 - **Area:** disk · destructive orchestration
