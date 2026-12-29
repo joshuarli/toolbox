@@ -37,7 +37,7 @@ cli main(name: Str) {
   let inputs = match gate {
     Movies => [@g"xsh/movies/*.xsh", @g"xsh/movies/tests/*.xsh"]
     Bench => [@g"bench/*.xsh", @g"bench/tests/*.xsh"]
-    Lint => [p"scripts/checks.xsh", @g"xsh/movies/*.xsh", @g"xsh/movies/tests/*.xsh", @g"xsh/disk/*.xsh", @g"src/tool/disk_xsh/*.xsh", @g"src/tool/movies_xsh/*.xsh", @g"bench/*.xsh", @g"bench/tests/*.xsh"]
+    Lint => [p"scripts/checks.xsh", @g"xsh/movies/*.xsh", @g"xsh/movies/tests/*.xsh", @g"xsh/disk/*.xsh", @g"src/tool/disk_xsh/*.xsh", @g"src/tool/movies_xsh/*.xsh", @g"src/tool/launcher_xsh/*.xsh", @g"bench/*.xsh", @g"bench/tests/*.xsh"]
     Io => [p"xsh/disk/diskio.xsh", p"xsh/disk/tests/diskio_test.xsh"]
     Workloads => [p"xsh/disk/workloads.xsh", p"xsh/disk/tests/workloads_test.xsh"]
     Integrity => [p"xsh/disk/integrity.xsh", p"xsh/disk/tests/integrity_test.xsh"]
