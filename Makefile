@@ -17,6 +17,16 @@ DISK_CHECKS := disk-io disk-safety disk-contract disk-workloads disk-integrity d
 $(DISK_CHECKS):
 	bootstrap/buildlib-tasks scripts/disk_checks.xsh $@
 
+.PHONY: movies-check
+movies-check:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/movies-check; \
+	bootstrap/xsh-products .work/tmp/movies-check/provenance.json > .work/tmp/movies-check/products.env; \
+	. .work/tmp/movies-check/products.env; \
+	"$$XSHT" check xsh/movies/probe.xsh xsh/movies/tests/probe_test.xsh; \
+	(cd xsh/movies && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: bench-check
 bench-check:
 	@set -eu; \
