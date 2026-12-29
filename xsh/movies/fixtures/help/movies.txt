@@ -1,0 +1,23 @@
+usage: tool movies [-h]
+                   {prepare,optimize,convert,inspect,compare,encode,generate-library} ...
+
+Encode, audit, and remux local video files. MOVIES_DATA_DIR overrides the
+movie data directory.
+
+positional arguments:
+  {prepare,optimize,convert,inspect,compare,encode,generate-library}
+    prepare             make Apple-ready MP4s: merge matching .srt files and
+                        shrink video where measured quality holds
+    optimize            save space only after measuring output fidelity
+    convert             make a fidelity-measured hardware-validated Apple-
+                        native MP4; grows at most 3×
+    inspect             report tracks, color and Apple delivery compatibility
+    compare             measure sampled VMAF and size
+    encode              legacy preset encoder; use optimize or convert for
+                        verified output
+    generate-library    generate or fetch static movie-library metadata
+
+options:
+  -h, --help            show this help message and exit
+
+Examples: tool movies scan . Full reference: tool --help.

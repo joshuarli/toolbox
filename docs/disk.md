@@ -29,7 +29,7 @@ Most USB bridges do not pass SMART through to macOS. `info` then reports it as u
 
 By default, `shred` (`--naive`) writes random bytes to the first and last 8 MiB of the disk, including typical MBR and primary and backup GPT locations. It also targets the first and last 2 MiB of each partition the OS reports before writing. It divides the disk into up to 256 equal regions and picks a random 256 KiB span in each. Overlaps count once. A large disk gets at most 80 MiB plus 4 MiB per partition. Small disks can be overwritten entirely.
 
-This mode flushes writes without reading them back. If a flush fails after all writes were submitted, the command reports failure because it cannot confirm the changes will persist. A write failure instead identifies the affected chunk by its starting byte and length. **Files and backup metadata may still be recoverable.** Use it to disrupt ordinary mounting, never to protect sensitive data. For example, `uv run tool disk shred /dev/sdg` requires typing `SHRED sdg` after checking the displayed disk identity. The disk stays unmounted.
+This mode flushes writes without reading them back. If a flush fails after all writes were submitted, the command reports failure because it cannot confirm the changes will persist. A write failure instead identifies the affected chunk by its starting byte and length. **Files and backup metadata may still be recoverable.** Use it to disrupt ordinary mounting, never to protect sensitive data. For example, `tool disk shred /dev/sdg` requires typing `SHRED sdg` after checking the displayed disk identity. The disk stays unmounted.
 
 `shred --ata` uses the drive's ATA Enhanced Security Erase through built-in Linux ATA pass-through. It first checks the device's reported support, security state and erase estimate; if the bridge blocks those commands, it refuses without writing. The firmware reports completion when its erase finishes. The command sets a temporary ATA password as required by the protocol. If interrupted after that password is set, reconnect the disk and run `tool disk shred --recover <identifier>` only for an erase started by toolbox; recovery clears the temporary password but does not prove that an interrupted erase finished. The exact `SHRED <identifier>` confirmation is required, and the disk is left unmounted.
 
@@ -69,8 +69,8 @@ To check that the data survives a power cycle:
 ```sh
 # macOS: diskutil eject /dev/disk4. Linux: the disk is already unmounted; just remove it.
 # Reinsert the disk and check its current identifier.
-uv run tool disk
-uv run tool disk qualify --verify-only disk4
+tool disk
+tool disk qualify --verify-only disk4
 ```
 
 `--verify-only` accepts data from any earlier qualification; it cannot tell which run wrote it.

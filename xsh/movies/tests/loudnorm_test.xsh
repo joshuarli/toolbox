@@ -53,7 +53,7 @@ test test_measurement_values_reject_invalid {
 }
 
 test test_measure_gain_reads_tone_fixture {
-  let measured = loudnorm.measure_gain(p"../../tests/movies/fixtures/generated/tone-1khz.wav")
+  let measured = loudnorm.measure_gain(p"fixtures/generated/tone-1khz.wav")
   match measured {
     Ok(values) => {
       assert values[0] >= 4.9 and values[0] <= 5.2
@@ -84,7 +84,7 @@ test test_build_cmd_volume_filter {
 test test_normalize_tone_reaches_target { |ctx|
   let dir = test.temp_dir(ctx, name: "loudnorm-tone")?
   let src = dir / "tone-1khz.wav"
-  src.write((p"../../tests/movies/fixtures/generated/tone-1khz.wav").read_bytes()?)?
+  src.write((p"fixtures/generated/tone-1khz.wav").read_bytes()?)?
   match loudnorm.normalize(src) {
     Ok(code) => {
       assert code == 0
@@ -108,7 +108,7 @@ test test_normalize_tone_reaches_target { |ctx|
 test test_normalize_refuses_undecodable_video { |ctx|
   let dir = test.temp_dir(ctx, name: "loudnorm-refuse")?
   let src = dir / "bloated-mpeg2.mkv"
-  src.write((p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv").read_bytes()?)?
+  src.write((p"fixtures/generated/bloated-mpeg2.mkv").read_bytes()?)?
   match loudnorm.normalize(src) {
     Ok(_) => {
       assert false
@@ -123,7 +123,7 @@ test test_normalize_refuses_undecodable_video { |ctx|
 test test_normalize_skips_existing_output { |ctx|
   let dir = test.temp_dir(ctx, name: "loudnorm-skip")?
   let src = dir / "tone-1khz.wav"
-  src.write((p"../../tests/movies/fixtures/generated/tone-1khz.wav").read_bytes()?)?
+  src.write((p"fixtures/generated/tone-1khz.wav").read_bytes()?)?
   let dst = dir / "tone-1khz-loudnorm.wav"
   dst.write(bytes.from_text("keep me"))?
   match loudnorm.normalize(src) {

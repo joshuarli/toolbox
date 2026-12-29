@@ -1,27 +1,25 @@
 # tool
 
-Personal CLI tools, invoked as `uv run tool <name> ...`.
+Personal CLI tools, invoked from the checkout as `./tool <name> ...` (a shell launcher at the repo root, symlinked to `packaging/scripts/tool`); the wheel installs the same launcher as `tool`. It resolves the XSH entries under `src/tool/` and acquires the pinned XSH runtime (`TOOL_XSH` overrides; `TOOL_DISK_ENTRY`/`TOOL_MOVIES_ENTRY` override entries).
 
 - Build: `uv build`.
-- Check: `make lint` (read-only Ruff and ty checks).
-- Tests: `make test` (`uv run --locked pytest`, sharded by pytest-parallel).
+- Check: `make lint` (xsht check over all XSH modules plus `sh -n`/shellcheck on the launcher).
+- Tests: `make test` (native suites: `movies-check`, `bench-check`, and the six `disk-*` checks).
 
 ## Verification
 
-`make clean` removes the generated directories `.pytest_cache`, `.ruff_cache`. It preserves the installed environment and refuses symlinked outputs.
+`make clean` removes the generated `dist` directory. It refuses symlinked outputs.
 
-- Tiers: Edit is `uv run pytest -p no:parallel PATH::TEST`; Change is `make lint` and `make test`; Scenario is any run against real media or disks, by hand only.
-- `make coverage`: serial branch coverage into `.work/coverage/report.json`.
-- `make lint`: about 1s warm. `make test`: 179 tests (158 passed, 18 skipped, 3 movie failures with the usr-installed FFmpeg, which lacks the needed encoders). Disk behavior is covered by the native XSH suites and `make disk-contract`, not `make test`.
+- Tiers: Edit is `make movies-check` (or the single `disk-*` target for disk work); Change is `make lint` and `make test`; Scenario is any run against real media or disks, by hand only.
+- `make lint`: about 1s warm. `make test` runs the full native suites (movies, bench, and all disk checks including `disk-contract`).
 - Host tools decide what runs. Skips name the missing FFmpeg encoder, filter, or device. The usr-installed `~/.local/bin/ffmpeg` (ffmpeg-build `tools`) lacks loudnorm, ebur128, astats, zscale, tonemap, the null muxer and libx265 (ffmpeg-build FFB-6); put Homebrew's FFmpeg first (`PATH=/opt/homebrew/bin:$PATH`) to run them.
-- Linux: run `make lint` and `make test` in a Debian trixie container with uv 0.13.7, Python 3.15 and `ffmpeg`, with the checkout at `repos/toolbox`.
+- Linux: run `make lint` and `make test` in a Debian trixie container with `uv` (for `uv build`), `ffmpeg`, and network access for the pinned runtime downloads, with the checkout at `repos/toolbox`.
 - Boundaries and their guards:
-  - CLI dispatch and exit codes 0, 2, 130: `tests/test_cli.py`; movie subcommand registration: `tests/movies/test_cli_paths.py`.
-  - `disk` inventory, safety, workloads, integrity, shred and ATA: native XSH suites under `xsh/disk/tests/`, run by `make disk-io disk-safety disk-workloads disk-integrity disk-shred`; frozen differential fixtures (inventory, normalization, help): `make disk-contract`. The Python `tool disk` path is a thin shim in `src/tool/cli.py` dispatching to the XSH entry in `src/tool/disk_xsh/`; `tests/test_cli.py` covers that dispatch. Real-hardware qualification is manual (scenario tier).
+  - Launcher dispatch, frozen help pages, and exit codes 0/2: `xsh/movies/tests/launcher_test.xsh` (run by `make movies-check`); disk frozen-help contract: `make disk-contract`.
+  - `disk` inventory, safety, workloads, integrity, shred and ATA: native XSH suites under `xsh/disk/tests/`, run by `make disk-io disk-safety disk-workloads disk-integrity disk-shred`; frozen differential fixtures (inventory, normalization, help): `make disk-contract`. The shell launcher dispatches `tool disk` to the XSH entry in `src/tool/disk_xsh/`. Real-hardware qualification is manual (scenario tier).
   - `movies prepare` (SRT matching and embedding, shrink-or-copy decision, reruns): native suites `xsh/movies/tests/prepare_test.xsh` and `xsh/movies/tests/verified_test.xsh`, run by `make movies-check`.
-  - Verified movie optimization, preservation, and idempotence, legacy `encode`, and crop: native suites `xsh/movies/tests/verified_test.xsh`, `xsh/movies/tests/encode_test.xsh`, and `xsh/movies/tests/crop_test.xsh`, run by `make movies-check`; `mkvtomp4` publication: native `xsh/movies/tests/mkv_test.xsh`; its CLI dry-run default: `tests/movies/test_command_boundaries.py`; publication helpers: native `xsh/movies/tests/publish_test.xsh`; `loudnorm`: native `xsh/movies/tests/loudnorm_test.xsh`.
-  - `movies rename` dry-run default and `--apply`, `merge-srt`, `generate-library generate`: `tests/movies/test_command_boundaries.py`.
-  - `movies scan`, `movies merge-srt`, `movies mkvtomp4`, `movies loudnorm`, `movies generate-library`, `movies prepare`, `movies optimize`, `movies convert`, `movies inspect`, `movies compare`, legacy `movies encode`, crop detection, and the shared probe library: native XSH suites under `xsh/movies/tests/`, run by `make movies-check`. The Python `tool movies` paths are thin shims in `src/tool/cli.py` dispatching to the XSH entry in `src/tool/movies_xsh/`; `tests/test_cli.py` covers that dispatch.
+  - Verified movie optimization, preservation, and idempotence, legacy `encode`, and crop: native suites `xsh/movies/tests/verified_test.xsh`, `xsh/movies/tests/encode_test.xsh`, and `xsh/movies/tests/crop_test.xsh`, run by `make movies-check`; `mkvtomp4` publication and its dry-run default: native `xsh/movies/tests/mkv_test.xsh`; publication helpers: native `xsh/movies/tests/publish_test.xsh`; `loudnorm`: native `xsh/movies/tests/loudnorm_test.xsh`.
+  - `movies scan`, `movies merge-srt`, `movies mkvtomp4`, `movies loudnorm`, `movies generate-library`, `movies prepare`, `movies optimize`, `movies convert`, `movies inspect`, `movies compare`, legacy `movies encode`, crop detection, and the shared probe library: native XSH suites under `xsh/movies/tests/`, run by `make movies-check`. The shell launcher dispatches native `tool movies` commands to the XSH entry in `src/tool/movies_xsh/`; `xsh/movies/tests/launcher_test.xsh` covers that dispatch.
   - CLI startup benchmark: `bench/bench.xsh` + `bench/cli_startup.xsh` (paired interleaved runs with completed-work checks; `make bench-check` runs its native tests). Encode work itself is bounded by FFmpeg and remote APIs, not by toolbox code.
 - No vendored trees.
 
@@ -31,7 +29,7 @@ Personal CLI tools, invoked as `uv run tool <name> ...`.
 - `movies optimize` requires measured search and final holdout fidelity, at least 10% total savings including sidecars, and structural and hardware-decoder validation. `convert` requires measured final holdout fidelity and the format and hardware validation, bounds growth to 3× the source, and stream-copies delivery-grade HEVC. Remux-only commands refuse video AVFoundation cannot decode. Neither uses a metadata quality heuristic.
 - `movies prepare` keeps every source file and publishes a re-encode of playable video only with measured holdout fidelity and 10% savings; otherwise it stream-copies the video.
 - All movie encode modes validate structure before publishing. Destructive modes require measured fidelity and savings; in-place publication never vacates the source path. New outputs are published without overwriting existing paths or exposing partially copied bytes.
-- `rename` and `mkvtomp4` default to dry-run.
+- `mkvtomp4` defaults to dry-run.
 
 ## Topic docs
 

@@ -201,7 +201,7 @@ test test_av_offset_detects_shift { |ctx|
 
 proc optimize_steps(ffmpeg: Str, dir: Path) -> Result[Unit, Str] {
   let source = dir / "bloated.mp4"
-  let fixture = p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv"
+  let fixture = p"fixtures/generated/bloated-mpeg2.mkv"
   match quality.qrun([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y", "-i", fixture.display(), "-map", "0", "-c", "copy", source.display()]) {
     Ok(_) => {}
     Err(message) => {

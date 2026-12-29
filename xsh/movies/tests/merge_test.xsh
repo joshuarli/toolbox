@@ -51,7 +51,7 @@ test test_find_srt_pairs { |ctx|
 test test_merge_one_adds_mov_text_subtitle { |ctx|
   let dir = test.temp_dir(ctx, name: "merge-one")?
   let video = dir / "film.mp4"
-  video.write((p"../../tests/movies/fixtures/generated/sdr-1280x720.mp4").read_bytes()?)?
+  video.write((p"fixtures/generated/sdr-1280x720.mp4").read_bytes()?)?
   let srt = dir / "film.srt"
   srt.write(bytes.from_text("1\n00:00:00,000 --> 00:00:00,900\nHello\n"))?
   assert merge.merge_one(video, srt, null)
@@ -72,7 +72,7 @@ test test_merge_one_adds_mov_text_subtitle { |ctx|
 test test_merge_one_refuses_empty_srt { |ctx|
   let dir = test.temp_dir(ctx, name: "merge-empty")?
   let video = dir / "film.mp4"
-  video.write((p"../../tests/movies/fixtures/generated/sdr-1280x720.mp4").read_bytes()?)?
+  video.write((p"fixtures/generated/sdr-1280x720.mp4").read_bytes()?)?
   let before = video.read_bytes()?
   let srt = dir / "film.srt"
   srt.write(bytes.from_text(""))?

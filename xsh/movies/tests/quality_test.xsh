@@ -59,7 +59,7 @@ test test_scenes_windows {
 }
 
 test test_color_args_skip_unspecified {
-  let doc = (p"../../tests/movies/fixtures/generated/two-audio.mkv")
+  let doc = (p"fixtures/generated/two-audio.mkv")
   let info = probe.ffprobe(doc)
   match info {
     Ok(value) => {
@@ -98,7 +98,7 @@ proc select_test_ffmpeg() -> Str? {
 }
 
 proc reel_steps(ffmpeg: Str, dir: Path) -> Result[Unit, Str] {
-  let source = p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv"
+  let source = p"fixtures/generated/bloated-mpeg2.mkv"
   let info = match probe.ffprobe(source) {
     Ok(value) => value,
     Err(message) => {

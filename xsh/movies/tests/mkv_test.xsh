@@ -18,7 +18,7 @@ proc info_of(text: Str) -> Result[probe.ProbeInfo, Error] {
 }
 
 test test_eligible_mkv {
-  let planned = plan_of(p"../../tests/movies/fixtures/generated/two-audio.mkv")
+  let planned = plan_of(p"fixtures/generated/two-audio.mkv")
   assert planned.issues.is_empty()
   assert planned.report.mp4.len() == 3
   assert planned.report.extract.is_empty()
@@ -26,7 +26,7 @@ test test_eligible_mkv {
 }
 
 test test_unsupported_video_codec_blocked {
-  let planned = plan_of(p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv")
+  let planned = plan_of(p"fixtures/generated/bloated-mpeg2.mkv")
   assert planned.issues.len() == 1
   assert "mpeg2video" in planned.issues[0]
   assert planned.report.block.len() == 1
@@ -44,7 +44,7 @@ test test_avfoundation_undecodable_video_blocked {
 }
 
 test test_extractions_planned_and_sidecar_naming {
-  let planned = plan_of(p"../../tests/movies/fixtures/generated/unsupported-streams.mkv")
+  let planned = plan_of(p"fixtures/generated/unsupported-streams.mkv")
   assert planned.issues.is_empty()
   assert planned.report.mp4.len() == 2
   assert planned.report.extract.len() == 2
@@ -65,12 +65,12 @@ test test_extractions_planned_and_sidecar_naming {
 }
 
 test test_non_mkv_container_rejected {
-  let planned = plan_of(p"../../tests/movies/fixtures/generated/sdr-1280x720.mp4")
+  let planned = plan_of(p"fixtures/generated/sdr-1280x720.mp4")
   assert planned.issues == ["not an MKV / WebM container"]
 }
 
 test test_missing_file_plan_errors {
-  match mkv.plan(p"../../tests/movies/fixtures/generated/does-not-exist.mkv") {
+  match mkv.plan(p"fixtures/generated/does-not-exist.mkv") {
     Ok(_) => {
       assert false
     },
@@ -81,7 +81,7 @@ test test_missing_file_plan_errors {
 test test_dry_run_leaves_missing_dest_absent { |ctx|
   let dir = test.temp_dir(ctx, name: "mkv-dry")?
   let src = dir / "movie.mkv"
-  src.write((p"../../tests/movies/fixtures/generated/two-audio.mkv").read_bytes()?)?
+  src.write((p"fixtures/generated/two-audio.mkv").read_bytes()?)?
   let missing = dir / "no-such-dir"
   match mkv.remux(src, false, missing.display()) {
     Ok(code) => {
@@ -98,7 +98,7 @@ test test_dry_run_leaves_missing_dest_absent { |ctx|
 test test_apply_remux_and_extract { |ctx|
   let dir = test.temp_dir(ctx, name: "mkv-apply")?
   let src = dir / "unsupported-streams.mkv"
-  src.write((p"../../tests/movies/fixtures/generated/unsupported-streams.mkv").read_bytes()?)?
+  src.write((p"fixtures/generated/unsupported-streams.mkv").read_bytes()?)?
   let dest = dir / "out"
   match mkv.remux(src, true, dest.display()) {
     Ok(code) => {
@@ -122,7 +122,7 @@ test test_apply_remux_and_extract { |ctx|
 test test_existing_sidecar_prevents_publication { |ctx|
   let dir = test.temp_dir(ctx, name: "mkv-sidecar-exists")?
   let src = dir / "unsupported-streams.mkv"
-  src.write((p"../../tests/movies/fixtures/generated/unsupported-streams.mkv").read_bytes()?)?
+  src.write((p"fixtures/generated/unsupported-streams.mkv").read_bytes()?)?
   let dest = dir / "out"
   dest.mkdir(parents: true)?
   let sidecar = dest / "unsupported-streams.s2.jpn.flac"

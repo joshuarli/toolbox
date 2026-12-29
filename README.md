@@ -4,19 +4,20 @@ Personal command-line tools for disks and movie files.
 
 ## Install and run
 
-Requires `uv` and Python 3.15 or newer.
+No Python is involved at runtime: `tool` is a shell launcher that downloads the pinned XSH runtime on first use. Building the wheel needs `uv`.
 
 ```sh
 git clone https://github.com/joshuarli/toolbox.git ~/repos/toolbox
 cd ~/repos/toolbox
-uv sync
-uv run tool --help
+./tool --help
 ```
 
+To install the launcher and XSH modules into an environment instead, build and install the wheel (`uv build`, then install `dist/*.whl`); the installed `tool` command works from any directory.
 
-Run `uv run tool --help` for the complete command reference and examples, or `uv run tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/disk.md).
 
-`uv run tool disk` lists disks; its `info`, `scan` and `bench` commands only read, while `tool disk qualify` and `tool disk shred` destroy data on the selected whole disk. By default `shred` scrambles disk and partition edges and scattered regions with random bytes. Files may remain recoverable. `shred --ata` uses the drive's ATA Enhanced Security Erase when supported; `shred --overwrite` selects a slower zero pass with full read-back verification. `uv run tool movies prepare DIR` turns a directory of movies and matching `.srt` files into Apple-ready MP4s. `uv run tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
+Run `tool --help` for the complete command reference and examples, or `tool <name> --help` for a command page. Start with the [movie guide](docs/movies.md) or [disk guide](docs/disk.md).
+
+`tool disk` lists disks; its `info`, `scan` and `bench` commands only read, while `tool disk qualify` and `tool disk shred` destroy data on the selected whole disk. By default `shred` scrambles disk and partition edges and scattered regions with random bytes. Files may remain recoverable. `shred --ata` uses the drive's ATA Enhanced Security Erase when supported; `shred --overwrite` selects a slower zero pass with full read-back verification. `tool movies prepare DIR` turns a directory of movies and matching `.srt` files into Apple-ready MP4s. `tool movies optimize ~/Movies` writes smaller, fidelity-checked siblings; add `--in-place` to replace qualifying MP4s. Use `movies convert` to make an AV1, VP9 or other source Apple players cannot decode playable; it permits growth up to 3× the source.
 
 ## Configuration and data
 

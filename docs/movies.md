@@ -2,7 +2,7 @@
 
 The `movies` commands encode, inspect, audit, remux, and normalize local video files, and build a static library page. Local video operations use `ffmpeg` and `ffprobe`.
 
-Run `uv run tool movies --help` or `uv run tool movies <command> --help` for current options.
+Run `tool movies --help` or `tool movies <command> --help` for current options.
 
 ## Local files
 
@@ -25,11 +25,11 @@ Run `uv run tool movies --help` or `uv run tool movies <command> --help` for cur
 Examples:
 
 ```sh
-uv run tool movies prepare ~/Downloads/movies
-uv run tool movies optimize ~/Movies
-uv run tool movies convert ~/Movies/source.mkv
-uv run tool movies inspect ~/Movies/source-converted.mp4
-uv run tool movies compare ~/Movies/source.mkv ~/Movies/source-converted.mp4
-uv run tool movies scan ~/Movies
-uv run tool movies mkvtomp4 ~/Movies/source.mkv
+tool movies prepare ~/Downloads/movies
+tool movies optimize ~/Movies
+tool movies convert ~/Movies/source.mkv
+tool movies inspect ~/Movies/source-converted.mp4
+tool movies compare ~/Movies/source.mkv ~/Movies/source-converted.mp4
+tool movies scan ~/Movies
+tool movies mkvtomp4 ~/Movies/source.mkv
 ```

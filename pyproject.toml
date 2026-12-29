@@ -3,85 +3,20 @@ name = "tool"
 version = "0.1.0"
 description = "various tools"
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = ">=3.9"
 dependencies = [
 ]
-
-[project.scripts]
-tool = "tool.cli:main"
 
 [build-system]
 requires = ["uv_build"]
 build-backend = "uv_build"
 
-[dependency-groups]
-dev = [
-    "joshuarli-pytest-parallel>=0.2.0",
-    "pytest>=9.1.1",
-    "pytest-cov>=7.1.0",
-    "ruff==0.17.5",
-    "ty==0.0.104",
-    "uv==0.13.8",
-]
+[tool.uv.build-backend]
+module-type = "package"
+module-root = "src"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-minversion = "8"
-
-[tool.ty.environment]
-root = ["src"]
-
-python-version = "3.15"
-[tool.ty.src]
-include = ["src"]
-
-[tool.ty.rules]
-all = "error"
-import-not-found = "ignore"
-
-[tool.ruff]
-target-version = "py315"
-src = ["src"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["ANN"]
-
-[tool.ruff.lint]
-select = [
-    "F",      # pyflakes
-    "E", "W", # pycodestyle
-    "I",      # isort
-    "N",      # pep8-naming
-    "UP",     # pyupgrade
-    "B",      # flake8-bugbear
-    "A",      # flake8-builtins (shadowing builtins)
-    "SIM",    # flake8-simplify
-    "RUF",    # ruff-specific rules
-    "PT",     # flake8-pytest-style
-    "RET",    # flake8-return
-    "PIE",    # flake8-pie (misc lints)
-    "C4",     # flake8-comprehensions
-    "T20",    # flake8-print (flag print in library code)
-    "TCH",    # flake8-type-checking (move imports to TYPE_CHECKING)
-    "PERF",   # perflint
-    "FURB",   # refurb
-    "ANN",    # annotations, so ty checks every signature
-]
-ignore = [
-    "E501",
-    "SIM105",
-    "RUF001",
-    "RUF002",
-    "RUF003",
-    "B904",
-    "T201",   # allow print() — this is a CLI tool
-    "RET505", # allow else-after-return for clarity
-    "SIM108", # allow if/else over ternary when clearer
-    "TCH",    # don't move imports to TYPE_CHECKING — not worth the complexity for a CLI
-    "PT009",  # some suites use unittest.TestCase-style self.assertX on purpose
-    "PT027",  # (same) unittest.TestCase-style self.assertRaises
-    "PT019",  # false positive on unittest.mock.patch-injected parameters
-]
+[tool.uv.build-backend.data]
+scripts = "packaging/scripts"
 
 [tool.uv]
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
@@ -90,15 +25,3 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 url = "https://pypi.17166969.xyz/current/simple/"
 default = true
 
-# vulture 2.16 (stuff mirror): `uvx --from vulture==2.16 vulture` reads this.
-[tool.vulture]
-paths = ["src"]
-min_confidence = 60
-ignore_names = [
-    # 1. Attributes read by the standard library: argparse parser descriptions, sqlite3 row factories.
-    "description", "row_factory",
-    # 2. BaseHTTPRequestHandler hooks, called by http.server.
-    "do_GET", "log_message",
-    # 3. ProbeStream color fields, read through its mapping accessors and in tests.
-    "color_primaries", "color_space",
-]

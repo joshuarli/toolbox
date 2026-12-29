@@ -110,7 +110,8 @@ cli main() {
     var proc_stdout = ""
     var proc_code = -1
     cd (root) {
-      let captured = run.capture --text uv run tool @tool_args
+      let help_argv: List[Str] = ["./tool"] + tool_args
+      let captured = run.capture --text @help_argv
       proc_stdout = captured.stdout
       proc_code = captured.status.exit_code() ?? -1
     }

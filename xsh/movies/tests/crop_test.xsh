@@ -69,11 +69,11 @@ test test_select_crop_keeps_modal_crop_when_expansion_is_isolated {
 }
 
 test test_detect_crop_finds_fixed_black_borders {
-  let path = p"../../tests/movies/fixtures/generated/bordered-720x480.mp4"
+  let path = p"fixtures/generated/bordered-720x480.mp4"
   assert crop.detect_crop(path, 1.0, 720, 480, 3, 2) == crop.CropRect(width: 640, height: 360, x: 40, y: 60)
 }
 
 test test_detect_crop_full_frame_has_no_crop {
-  let path = p"../../tests/movies/fixtures/generated/sdr-1280x720.mp4"
+  let path = p"fixtures/generated/sdr-1280x720.mp4"
   assert crop.detect_crop(path, 1.0, 1280, 720, 2, 2) == null
 }

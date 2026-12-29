@@ -1,0 +1,308 @@
+#!/bin/sh
+set -eu
+
+fail2() {
+    printf 'ERROR: %s\n' "$1" >&2
+    exit 2
+}
+
+usage_error() {
+    printf '%s\n' "$2" >&2
+    printf '%s: error: %s\n' "$1" "$3" >&2
+    exit 2
+}
+
+print_frozen() {
+    frozen_file=$1
+    frozen_name=$2
+    frozen_prefix="export const $frozen_name: Str = "
+    frozen_line=$(grep -F -m 1 -- "$frozen_prefix" "$frozen_file" 2>/dev/null || true)
+    case "$frozen_line" in
+        "$frozen_prefix"*) ;;
+        *) return 1 ;;
+    esac
+    frozen_json=${frozen_line#"$frozen_prefix"}
+    printf '%b' "$(printf '%s' "$frozen_json" | sed 's/^"//; s/"$//; s/\\"/"/g')"
+}
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+find_package_dir() {
+    for candidate in \
+        "$script_dir/src/tool" \
+        "$script_dir/../src/tool" \
+        "$script_dir/tool" \
+        "$script_dir"/../lib/python*/site-packages/tool \
+        "$script_dir"/../lib64/python*/site-packages/tool; do
+        if [ -f "$candidate/disk_xsh/disk.xsh" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+resolve_disk_entry() {
+    if [ -n "${TOOL_DISK_ENTRY:-}" ]; then
+        printf '%s\n' "$TOOL_DISK_ENTRY"
+        return 0
+    fi
+    package_dir=$(find_package_dir) || return 1
+    printf '%s\n' "$package_dir/disk_xsh/disk.xsh"
+}
+
+resolve_movies_entry() {
+    if [ -n "${TOOL_MOVIES_ENTRY:-}" ]; then
+        printf '%s\n' "$TOOL_MOVIES_ENTRY"
+        return 0
+    fi
+    package_dir=$(find_package_dir) || return 1
+    printf '%s\n' "$package_dir/movies_xsh/movies.xsh"
+}
+
+digest_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum < "$1"
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 < "$1"
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 < "$1" | sed 's/.*= //'
+        return 0
+    else
+        return 1
+    fi
+}
+
+acquire_runtime() {
+    entry_dir=$1
+    if [ -n "${TOOL_XSH:-}" ]; then
+        printf '%s\n' "$TOOL_XSH"
+        return 0
+    fi
+    host_sys=$(uname -s)
+    host_machine=$(uname -m)
+    case "$host_sys:$host_machine" in
+        Darwin:arm64) target=aarch64-apple-darwin ;;
+        Linux:aarch64|Linux:arm64) target=aarch64-unknown-linux-musl ;;
+        Linux:x86_64|Linux:amd64) target=x86_64-unknown-linux-musl ;;
+        *) fail2 "no XSH runtime pinned for $host_sys $host_machine" ;;
+    esac
+    lock_file=$entry_dir/xsh-runtime.lock
+    [ -f "$lock_file" ] || fail2 "no XSH runtime pinned for $target"
+    runtime_url=''
+    runtime_size=''
+    runtime_digest=''
+    while read -r lock_target lock_url lock_size lock_digest _rest || [ -n "$lock_target" ]; do
+        if [ "$lock_target" = "$target" ]; then
+            runtime_url=$lock_url
+            runtime_size=$lock_size
+            runtime_digest=$lock_digest
+            break
+        fi
+    done < "$lock_file"
+    [ -n "$runtime_url" ] || fail2 "no XSH runtime pinned for $target"
+    cache_root=${XDG_CACHE_HOME:-${HOME:?HOME is required}/.cache}/tool-xsh
+    product=$cache_root/$runtime_digest
+    if [ -f "$product" ]; then
+        actual=$(digest_file "$product" | awk '{print $1}') || actual=''
+        if [ "$actual" = "$runtime_digest" ]; then
+            printf '%s\n' "$product"
+            return 0
+        fi
+    fi
+    mkdir -p "$cache_root" || fail2 "cannot create runtime cache $cache_root"
+    staging=$cache_root/.$runtime_digest.$$.tmp
+    rm -f "$staging"
+    if command -v curl >/dev/null 2>&1; then
+        curl --fail --location --max-time 120 --proto '=https' --output "$staging" "$runtime_url" || fail2 "failed to download XSH runtime from $runtime_url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$staging" "$runtime_url" || fail2 "failed to download XSH runtime from $runtime_url"
+    else
+        fail2 "need curl or wget to download the XSH runtime"
+    fi
+    actual_size=$(wc -c < "$staging" | tr -d ' ')
+    [ "$actual_size" = "$runtime_size" ] || { rm -f "$staging"; fail2 "downloaded XSH runtime has the wrong size"; }
+    actual=$(digest_file "$staging" | awk '{print $1}') || actual=''
+    [ "$actual" = "$runtime_digest" ] || { rm -f "$staging"; fail2 "downloaded XSH runtime failed hash verification"; }
+    chmod 755 "$staging"
+    mv "$staging" "$product" || fail2 "cannot store the XSH runtime at $product"
+    printf '%s\n' "$product"
+}
+
+run_entry() {
+    entry=$1
+    shift
+    [ -f "$entry" ] || fail2 "could not locate the entry point at $entry"
+    entry_dir=$(CDPATH='' cd -- "$(dirname -- "$entry")" >/dev/null 2>&1 && pwd || printf '%s' "$(dirname -- "$entry")")
+    runtime=$(acquire_runtime "$entry_dir")
+    exec "$runtime" "$entry" -- "$@"
+}
+
+try_frozen_disk() {
+    entry=$1
+    shift
+    help_dir=$(dirname -- "$entry")
+    help_file=$help_dir/helptexts.xsh
+    [ -f "$help_file" ] || return 1
+    case "$#" in
+        1)
+            case "$1" in
+                --help-top) print_frozen "$help_file" HELP_TOP && return 0 ;;
+                -h|--help) print_frozen "$help_file" HELP_DISK && return 0 ;;
+            esac
+            ;;
+        2)
+            case "$2" in
+                -h|--help)
+                    case "$1" in
+                        info|scan|bench|qualify|shred)
+                            upper=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
+                            print_frozen "$help_file" "HELP_$upper" && return 0
+                            ;;
+                    esac
+                    ;;
+            esac
+            ;;
+    esac
+    return 1
+}
+
+try_frozen_movies() {
+    entry=$1
+    shift
+    help_dir=$(dirname -- "$entry")
+    help_file=$help_dir/helptexts.xsh
+    [ -f "$help_file" ] || return 1
+    case "$#" in
+        2)
+            case "$2" in
+                -h|--help)
+                    case "$1" in
+                        scan) print_frozen "$help_file" HELP_SCAN && return 0 ;;
+                        merge-srt) print_frozen "$help_file" HELP_MERGE_SRT && return 0 ;;
+                        mkvtomp4) print_frozen "$help_file" HELP_MKVTOMP4 && return 0 ;;
+                        loudnorm) print_frozen "$help_file" HELP_LOUDNORM && return 0 ;;
+                        prepare) print_frozen "$help_file" HELP_PREPARE && return 0 ;;
+                        optimize) print_frozen "$help_file" HELP_OPTIMIZE && return 0 ;;
+                        convert) print_frozen "$help_file" HELP_CONVERT && return 0 ;;
+                        inspect) print_frozen "$help_file" HELP_INSPECT && return 0 ;;
+                        compare) print_frozen "$help_file" HELP_COMPARE && return 0 ;;
+                        encode) print_frozen "$help_file" HELP_ENCODE && return 0 ;;
+                    esac
+                    ;;
+            esac
+            ;;
+        3)
+            if [ "$1" = generate-library ]; then
+                case "$2" in
+                    generate)
+                        case "$3" in -h|--help) print_frozen "$help_file" HELP_GENERATE_LIBRARY_GENERATE && return 0 ;; esac
+                        ;;
+                    fetch)
+                        case "$3" in -h|--help) print_frozen "$help_file" HELP_GENERATE_LIBRARY_FETCH && return 0 ;; esac
+                        ;;
+                esac
+            fi
+            ;;
+    esac
+    return 1
+}
+
+top_usage='usage: tool [-h] {disk,movies} ...'
+movies_usage='usage: tool movies [-h]
+                   {prepare,optimize,convert,inspect,compare,encode,generate-library} ...'
+genlib_usage='usage: tool movies generate-library [-h] {generate,fetch} ...'
+
+if [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && { [ "$1" = -h ] || [ "$1" = --help ]; }; }; then
+    disk_entry=$(resolve_disk_entry) || fail2 "could not locate the entry point at disk_xsh/disk.xsh"
+    help_file=$(dirname -- "$disk_entry")/helptexts.xsh
+    if print_frozen "$help_file" HELP_TOP; then
+        exit 0
+    fi
+    fail2 "could not locate the entry point at $disk_entry"
+fi
+
+case "$1" in
+    -h|--help)
+        disk_entry=$(resolve_disk_entry) || fail2 "could not locate the entry point at disk_xsh/disk.xsh"
+        help_file=$(dirname -- "$disk_entry")/helptexts.xsh
+        if print_frozen "$help_file" HELP_TOP; then
+            exit 0
+        fi
+        fail2 "could not locate the entry point at $disk_entry"
+        ;;
+    disk)
+        shift
+        disk_entry=$(resolve_disk_entry) || fail2 "could not locate the entry point at disk_xsh/disk.xsh"
+        if [ -f "$disk_entry" ] && try_frozen_disk "$disk_entry" "$@"; then
+            exit 0
+        fi
+        run_entry "$disk_entry" "$@"
+        ;;
+    movies)
+        if [ "$#" -lt 2 ]; then
+            usage_error "tool movies" "$movies_usage" "the following arguments are required: movies_cmd"
+        fi
+        case "$2" in
+            -h|--help)
+                movies_entry=$(resolve_movies_entry) || fail2 "could not locate the entry point at movies_xsh/movies.xsh"
+                help_file=$(dirname -- "$movies_entry")/helptexts.xsh
+                if print_frozen "$help_file" HELP_MOVIES; then
+                    exit 0
+                fi
+                fail2 "could not locate the entry point at $movies_entry"
+                ;;
+        esac
+        case "$2" in
+            scan|merge-srt|mkvtomp4|loudnorm|prepare|optimize|convert|inspect|compare|encode)
+                shift
+                movies_entry=$(resolve_movies_entry) || fail2 "could not locate the entry point at movies_xsh/movies.xsh"
+                if [ -f "$movies_entry" ] && try_frozen_movies "$movies_entry" "$@"; then
+                    exit 0
+                fi
+                run_entry "$movies_entry" "$@"
+                ;;
+            generate-library)
+                if [ "$#" -lt 3 ]; then
+                    usage_error "tool movies generate-library" "$genlib_usage" "the following arguments are required: library_cmd"
+                fi
+                case "$3" in
+                    generate|fetch)
+                        shift
+                        movies_entry=$(resolve_movies_entry) || fail2 "could not locate the entry point at movies_xsh/movies.xsh"
+                        if [ -f "$movies_entry" ] && try_frozen_movies "$movies_entry" "$@"; then
+                            exit 0
+                        fi
+                        run_entry "$movies_entry" "$@"
+                        ;;
+                    -h|--help)
+                        movies_entry=$(resolve_movies_entry) || fail2 "could not locate the entry point at movies_xsh/movies.xsh"
+                        help_file=$(dirname -- "$movies_entry")/helptexts.xsh
+                        if print_frozen "$help_file" HELP_GENERATE_LIBRARY; then
+                            exit 0
+                        fi
+                        fail2 "could not locate the entry point at $movies_entry"
+                        ;;
+                    -*)
+                        usage_error "tool movies generate-library" "$genlib_usage" "unrecognized arguments: $3"
+                        ;;
+                    *)
+                        usage_error "tool movies generate-library" "$genlib_usage" "argument library_cmd: invalid choice: '$3' (choose from 'generate', 'fetch')"
+                        ;;
+                esac
+                ;;
+            -*)
+                usage_error "tool movies" "$movies_usage" "unrecognized arguments: $2"
+                ;;
+            *)
+                usage_error "tool movies" "$movies_usage" "argument movies_cmd: invalid choice: '$2' (choose from 'prepare', 'optimize', 'convert', 'inspect', 'compare', 'encode', 'generate-library')"
+                ;;
+        esac
+        ;;
+    -*)
+        usage_error "tool" "$top_usage" "unrecognized arguments: $1"
+        ;;
+    *)
+        usage_error "tool" "$top_usage" "argument command: invalid choice: '$1' (choose from 'disk', 'movies')"
+        ;;
+esac

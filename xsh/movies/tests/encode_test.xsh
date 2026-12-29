@@ -128,7 +128,7 @@ proc run_encode_args(dir: Path, src: Path, preset: Str, delete_source: Bool, in_
 
 proc plain_steps(dir: Path) -> Result[Unit, Str] {
   let src = dir / "bloated-mpeg2.mkv"
-  match src.write((p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv").read_bytes() ?? bytes.from_text("")) {
+  match src.write((p"fixtures/generated/bloated-mpeg2.mkv").read_bytes() ?? bytes.from_text("")) {
     Ok(_) => {}
     Err(e) => {
       return Err(e.message)
@@ -183,7 +183,7 @@ test test_plain_encode_bloated { |ctx|
 
 proc delete_steps(dir: Path) -> Result[Unit, Str] {
   let src = dir / "french-sub.mkv"
-  match src.write((p"../../tests/movies/fixtures/generated/french-sub-two-audio.mkv").read_bytes() ?? bytes.from_text("")) {
+  match src.write((p"fixtures/generated/french-sub-two-audio.mkv").read_bytes() ?? bytes.from_text("")) {
     Ok(_) => {}
     Err(e) => {
       return Err(e.message)
@@ -249,7 +249,7 @@ test test_delete_preserves_supported_tracks { |ctx|
 
 proc refuse_steps(dir: Path) -> Result[Unit, Str] {
   let src = dir / "unsupported.mkv"
-  match src.write((p"../../tests/movies/fixtures/generated/unsupported-streams.mkv").read_bytes() ?? bytes.from_text("")) {
+  match src.write((p"fixtures/generated/unsupported-streams.mkv").read_bytes() ?? bytes.from_text("")) {
     Ok(_) => {}
     Err(e) => {
       return Err(e.message)
@@ -286,7 +286,7 @@ test test_delete_refuses_unsupported_subtitle_codecs { |ctx|
 
 proc in_place_steps(dir: Path) -> Result[Unit, Str] {
   let ffmpeg = select_encode_ffmpeg() ?? "ffmpeg"
-  let fixture = p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv"
+  let fixture = p"fixtures/generated/bloated-mpeg2.mkv"
   let src = dir / "bloated.mp4"
   match quality.qrun([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y", "-i", fixture.display(), "-map", "0", "-c", "copy", src.display()]) {
     Ok(_) => {}

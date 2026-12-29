@@ -117,7 +117,7 @@ test test_packet_bitrate_of {
 }
 
 test test_probe_audio_br_fixture {
-  match probe.probe_audio_br(p"../../tests/movies/fixtures/generated/bloated-mpeg2.mkv", 0, 8) {
+  match probe.probe_audio_br(p"fixtures/generated/bloated-mpeg2.mkv", 0, 8) {
     Ok(br) => {
       assert br != null and br >= 69000 and br <= 73000
     },

@@ -173,8 +173,8 @@ ioctl exists upstream (xsh#1817); Linux uses `blockdev_flush`.
 
 ## TOOL-48 production cutover
 
-`tool disk` now dispatches from the thin Python shim in
-`src/tool/cli.py` to the XSH entry in `src/tool/disk_xsh/` (the same
+`tool disk` dispatches from the shell launcher (`packaging/scripts/tool`, installed as
+`tool`; it replaced the thin Python shim in TOOL-61) to the XSH entry in `src/tool/disk_xsh/` (the same
 files symlinked under `xsh/disk/` for development, shipped in the
 wheel as package data). The shim resolves the entry and the pinned
 XSH runtime (hash-verified download into `~/.cache/tool-xsh/` on

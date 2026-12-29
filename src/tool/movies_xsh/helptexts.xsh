@@ -78,3 +78,9 @@ export const HELP_ENCODE: Str = "usage: tool movies encode [-h] [--hdr-policy {a
 
 ## Usage block for encode errors.
 export const USAGE_ENCODE: Str = "usage: tool movies encode [-h] [--hdr-policy {abort,retag,tonemap}]\n                          [--no-crop] [-y] [--delete] [--in-place]\n                          [--tmp-dir TMP_DIR] [--progress {auto,live,plain}]\n                          {hq,hq-720,sq-720,web,uhq,x265-hq} paths [paths ...]"
+
+## Full movies help output.
+export const HELP_MOVIES: Str = "usage: tool movies [-h]\n                   {prepare,optimize,convert,inspect,compare,encode,generate-library} ...\n\nEncode, audit, and remux local video files. MOVIES_DATA_DIR overrides the\nmovie data directory.\n\npositional arguments:\n  {prepare,optimize,convert,inspect,compare,encode,generate-library}\n    prepare             make Apple-ready MP4s: merge matching .srt files and\n                        shrink video where measured quality holds\n    optimize            save space only after measuring output fidelity\n    convert             make a fidelity-measured hardware-validated Apple-\n                        native MP4; grows at most 3×\n    inspect             report tracks, color and Apple delivery compatibility\n    compare             measure sampled VMAF and size\n    encode              legacy preset encoder; use optimize or convert for\n                        verified output\n    generate-library    generate or fetch static movie-library metadata\n\noptions:\n  -h, --help            show this help message and exit\n\nExamples: tool movies scan . Full reference: tool --help.\n"
+
+## Usage block for movies errors.
+export const USAGE_MOVIES: Str = "usage: tool movies [-h]\n                   {prepare,optimize,convert,inspect,compare,encode,generate-library} ..."
