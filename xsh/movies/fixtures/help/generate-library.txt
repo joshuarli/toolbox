@@ -1,0 +1,12 @@
+usage: tool movies generate-library [-h] {generate,fetch} ...
+
+positional arguments:
+  {generate,fetch}
+    generate        generate the HTML movie library page
+    fetch           fetch metadata for a specific movie
+
+options:
+  -h, --help        show this help message and exit
+
+Examples: tool movies generate-library generate movies Full reference: tool
+--help.

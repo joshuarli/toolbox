@@ -1,10 +1,11 @@
+import hashlib
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tool import cli
-from tool.movies import generate_movie_library
 
 from .conftest import FIXTURE_DIR, ffmpeg_names
 
@@ -40,7 +41,10 @@ def test_generate_library_offline(monkeypatch, tmp_path):
     make_video(films / "Quiet Volcano.mp4")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MOVIES_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setattr(generate_movie_library, "get_movie_metadata", lambda _: {"director": "Ada Example", "year": "2001"})
+    cache_dir = tmp_path / "data" / "movie-library-data"
+    cache_dir.mkdir(parents=True)
+    digest = hashlib.md5(b"Quiet Volcano").hexdigest()
+    (cache_dir / f"{digest}.json").write_text(json.dumps({"director": "Ada Example", "year": "2001"}))
     assert cli.main(["movies", "generate-library", "generate", str(films)]) == 0
     html = (tmp_path / "library.html").read_text()
     assert "Quiet Volcano.mp4" in html

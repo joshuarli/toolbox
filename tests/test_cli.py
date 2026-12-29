@@ -15,7 +15,6 @@ def test_help_avoids_heavy_movie_and_disk_imports() -> None:
     heavy = (
         "tool.movies.encode",
         "tool.movies.movie_quality",
-        "tool.movies.generate_movie_library",
         "tool.movies.verified_movie",
         "tool.movies.prepare",
     )
@@ -56,6 +55,8 @@ class CliTests(unittest.TestCase):
         run_movies.assert_called_with(["mkvtomp4", "movie.mkv"])
         self.assertEqual(cli.main(["movies", "loudnorm", "movie.mp4"]), 7)
         run_movies.assert_called_with(["loudnorm", "movie.mp4"])
+        self.assertEqual(cli.main(["movies", "generate-library", "fetch", "Alien"]), 7)
+        run_movies.assert_called_with(["generate-library", "fetch", "Alien"])
 
     @patch("tool.cli._acquire_runtime", side_effect=RuntimeError("old macOS"))
     def test_runtime_acquisition_failure_returns_2(self, _acquire_mock) -> None:
@@ -160,6 +161,11 @@ Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/inst
     assert loudnorm_page.returncode == 0, loudnorm_page.stderr
     frozen_loudnorm_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / "loudnorm.txt").read_text()
     assert loudnorm_page.stdout == frozen_loudnorm_help
+    for sub in ("generate", "fetch"):
+        sub_page = subprocess.run([executable, "movies", "generate-library", sub, "--help"], capture_output=True, text=True, check=False)
+        assert sub_page.returncode == 0, sub_page.stderr
+        frozen_sub_help = (Path(__file__).resolve().parents[1] / "xsh" / "movies" / "fixtures" / "help" / f"generate-library-{sub}.txt").read_text()
+        assert sub_page.stdout == frozen_sub_help
     short = subprocess.run([executable, "-h"], capture_output=True, text=True, check=False)
     assert short.returncode == 0
     assert short.stdout == result.stdout

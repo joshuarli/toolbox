@@ -24,3 +24,21 @@ export const HELP_LOUDNORM: Str = "usage: tool movies loudnorm [-h] file [file .
 
 ## Usage block for loudnorm errors.
 export const USAGE_LOUDNORM: Str = "usage: tool movies loudnorm [-h] file [file ...]"
+
+## Full generate-library help output.
+export const HELP_GENERATE_LIBRARY: Str = "usage: tool movies generate-library [-h] {generate,fetch} ...\n\npositional arguments:\n  {generate,fetch}\n    generate        generate the HTML movie library page\n    fetch           fetch metadata for a specific movie\n\noptions:\n  -h, --help        show this help message and exit\n\nExamples: tool movies generate-library generate movies Full reference: tool\n--help.\n"
+
+## Usage block for generate-library errors.
+export const USAGE_GENERATE_LIBRARY: Str = "usage: tool movies generate-library [-h] {generate,fetch} ..."
+
+## Full generate-library-generate help output.
+export const HELP_GENERATE_LIBRARY_GENERATE: Str = "usage: tool movies generate-library generate [-h] dir\n\npositional arguments:\n  dir         movie library directory\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies generate-library generate movies Full reference: tool\n--help.\n"
+
+## Usage block for generate-library-generate errors.
+export const USAGE_GENERATE_LIBRARY_GENERATE: Str = "usage: tool movies generate-library generate [-h] dir"
+
+## Full generate-library-fetch help output.
+export const HELP_GENERATE_LIBRARY_FETCH: Str = "usage: tool movies generate-library fetch [-h] query\n\npositional arguments:\n  query       movie title to fetch\n\noptions:\n  -h, --help  show this help message and exit\n\nExamples: tool movies generate-library fetch Alien Full reference: tool\n--help.\n"
+
+## Usage block for generate-library-fetch errors.
+export const USAGE_GENERATE_LIBRARY_FETCH: Str = "usage: tool movies generate-library fetch [-h] query"

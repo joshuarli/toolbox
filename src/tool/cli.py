@@ -115,6 +115,11 @@ def _frozen_help(entry: Path, const_name: str) -> str | None:
 
 
 def _movies_help_const_for(rest: list[str]) -> str | None:
+    if len(rest) == 3 and rest[0] == "generate-library" and rest[2] in {"-h", "--help"}:
+        if rest[1] == "generate":
+            return "HELP_GENERATE_LIBRARY_GENERATE"
+        if rest[1] == "fetch":
+            return "HELP_GENERATE_LIBRARY_FETCH"
     if len(rest) == 2 and rest[1] in {"-h", "--help"}:
         if rest[0] == "scan":
             return "HELP_SCAN"
@@ -183,6 +188,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if argv_list[:1] == ["disk"]:
         return _run_disk(argv_list[1:])
     if argv_list[:1] == ["movies"] and len(argv_list) > 1 and argv_list[1] in {"scan", "merge-srt", "mkvtomp4", "loudnorm"}:
+        return _run_movies(argv_list[1:])
+    if len(argv_list) > 2 and argv_list[:1] == ["movies"] and argv_list[1] == "generate-library" and argv_list[2] in {"generate", "fetch"}:
         return _run_movies(argv_list[1:])
     parser = build_parser()
     args = parser.parse_args(argv_list)

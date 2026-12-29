@@ -122,9 +122,9 @@ test test_normalize_refuses_undecodable_video { |ctx|
 
 test test_normalize_skips_existing_output { |ctx|
   let dir = test.temp_dir(ctx, name: "loudnorm-skip")?
-  let src = dir / "tone-1khz.mka"
-  src.write((p"../../tests/movies/fixtures/generated/tone-1khz.mka").read_bytes()?)?
-  let dst = dir / "tone-1khz-loudnorm.mka"
+  let src = dir / "tone-1khz.wav"
+  src.write((p"../../tests/movies/fixtures/generated/tone-1khz.wav").read_bytes()?)?
+  let dst = dir / "tone-1khz-loudnorm.wav"
   dst.write(bytes.from_text("keep me"))?
   match loudnorm.normalize(src) {
     Ok(code) => {

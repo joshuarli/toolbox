@@ -3,6 +3,7 @@
 ##! under Python.
 
 use helptexts
+use library
 use loudnorm
 use merge
 use mkv
@@ -164,6 +165,77 @@ if argv[0] == "scan" {
     }
   }
   exit 0
+} else if argv[0] == "generate-library" {
+  if argv.len() < 2 or argv[1] == "-h" or argv[1] == "--help" {
+    print_help(helptexts.HELP_GENERATE_LIBRARY)
+    exit 0
+  }
+  let sub = argv[1]
+  if sub != "generate" and sub != "fetch" {
+    eprint $helptexts.USAGE_GENERATE_LIBRARY
+    eprint f"tool movies generate-library: error: invalid choice: '{sub}'"
+    exit 2
+  }
+  var positional: Str? = null
+  var extras: List[Str] = []
+  var i = 2
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      if sub == "generate" {
+        print_help(helptexts.HELP_GENERATE_LIBRARY_GENERATE)
+      } else {
+        print_help(helptexts.HELP_GENERATE_LIBRARY_FETCH)
+      }
+      exit 0
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      if sub == "generate" {
+        fail_usage(helptexts.USAGE_GENERATE_LIBRARY_GENERATE, "tool movies generate-library generate", f"unrecognized arguments: {token}")
+      } else {
+        fail_usage(helptexts.USAGE_GENERATE_LIBRARY_FETCH, "tool movies generate-library fetch", f"unrecognized arguments: {token}")
+      }
+    } else if positional == null {
+      positional = token
+    } else {
+      extras += [token]
+    }
+    i += 1
+  }
+  if positional == null {
+    if sub == "generate" {
+      fail_usage(helptexts.USAGE_GENERATE_LIBRARY_GENERATE, "tool movies generate-library generate", "the following arguments are required: directory")
+    } else {
+      fail_usage(helptexts.USAGE_GENERATE_LIBRARY_FETCH, "tool movies generate-library fetch", "the following arguments are required: query")
+    }
+  }
+  if !extras.is_empty() {
+    if sub == "generate" {
+      fail_usage(helptexts.USAGE_GENERATE_LIBRARY_GENERATE, "tool movies generate-library generate", f"unrecognized arguments: {extras.join(separator: " ")}")
+    } else {
+      fail_usage(helptexts.USAGE_GENERATE_LIBRARY_FETCH, "tool movies generate-library fetch", f"unrecognized arguments: {extras.join(separator: " ")}")
+    }
+  }
+  let argument = positional ?? ""
+  if sub == "generate" {
+    match library.run_generate(Path(argument)) {
+      Ok(_) => exit 0,
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  } else {
+    match library.run_fetch(argument) {
+      Ok(_) => exit 0,
+      Err(message) => {
+        eprint $message
+        exit 1
+      }
+    }
+  }
 } else {
   eprint $helptexts.USAGE_SCAN
   eprint f"tool movies: error: invalid choice: '{argv[0]}'"

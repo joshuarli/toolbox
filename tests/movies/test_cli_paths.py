@@ -1,23 +1,39 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-from tool.movies import paths
+
+def _fetch_without_key(root, env):
+    return subprocess.run(
+        [sys.executable, "-m", "tool", "movies", "generate-library", "fetch", "Quiet Volcano"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+    )
 
 
-def test_paths_use_env_override(monkeypatch, tmp_path):
-    data = tmp_path / "data"
-    monkeypatch.setenv("MOVIES_DATA_DIR", str(data))
+def test_data_dir_resolution_via_fetch_no_key(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    env.pop("TMDB_API_KEY", None)
+    env["PATH"] = "/nonexistent"
 
-    assert paths.data_dir() == data
+    override = tmp_path / "data"
+    env["MOVIES_DATA_DIR"] = str(override)
+    result = _fetch_without_key(root, env)
+    assert result.returncode == 1
+    assert "TMDB_API_KEY" in result.stderr
+    assert (override / "movie-library-data").is_dir()
 
-
-def test_paths_default_is_checkout_independent(monkeypatch, tmp_path):
-    monkeypatch.delenv("MOVIES_DATA_DIR", raising=False)
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-
-    assert paths.data_dir() == tmp_path / "tool" / "movies"
-    assert Path(__file__).resolve().parents[2] not in paths.data_dir().parents
+    env.pop("MOVIES_DATA_DIR", None)
+    xdg = tmp_path / "xdg"
+    env["XDG_DATA_HOME"] = str(xdg)
+    result = _fetch_without_key(root, env)
+    assert result.returncode == 1
+    assert (xdg / "tool" / "movies" / "movie-library-data").is_dir()
 
 
 def test_cli_help_registers_expected_subcommands():

@@ -1,0 +1,1 @@
+../../src/tool/movies_xsh/library_text.xsh

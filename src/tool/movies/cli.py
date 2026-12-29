@@ -40,15 +40,11 @@ def cmd_verified(args: argparse.Namespace) -> None:
 
 
 def cmd_library_generate(args: argparse.Namespace) -> None:
-    from tool.movies import generate_movie_library
-
-    generate_movie_library.run_generate(args.dir)
+    raise SystemExit("tool movies generate-library generate runs through the native entry")
 
 
 def cmd_library_fetch(args: argparse.Namespace) -> None:
-    from tool.movies import generate_movie_library
-
-    generate_movie_library.run_fetch(args.query)
+    raise SystemExit("tool movies generate-library fetch runs through the native entry")
 
 
 def _add_encode_parser(sub: argparse._SubParsersAction[CommandParser]) -> None:

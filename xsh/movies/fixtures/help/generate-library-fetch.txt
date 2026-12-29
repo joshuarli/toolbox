@@ -1,0 +1,10 @@
+usage: tool movies generate-library fetch [-h] query
+
+positional arguments:
+  query       movie title to fetch
+
+options:
+  -h, --help  show this help message and exit
+
+Examples: tool movies generate-library fetch Alien Full reference: tool
+--help.
