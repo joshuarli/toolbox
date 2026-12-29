@@ -63,6 +63,32 @@ Probed against the pinned `xsht api`; nothing here was assumed.
   `linux.ioctl`; macOS cache flush (`DKIOCSYNCHRONIZECACHE`) needs either
   a subprocess today or a future guarded addition.
 
+## TOOL-43 qualification
+
+`xsh/disk/diskio.xsh` wraps the primitives above: owned regular files,
+raw descriptors with an optional direct flag, pre-host alignment checks
+(512/4096), chunked short-transfer loops, monotonic deadlines, flush
+dispatch by descriptor kind, and identity/size from the open handle.
+`make disk-io` runs its native tests. Results on 2026-12-29: 13/13 pass
+on macOS arm64 (host), Linux musl arm64 and Linux musl amd64 (Debian
+trixie containers, pinned binaries verified against the locks).
+Qualification caught two defects already fixed: a past deadline near the
+monotonic origin collided with the no-deadline sentinel, and Linux
+`blockdev_flush` rejects regular files, so flush now dispatches on
+descriptor kind. EOF short reads, read-only refusal, close cleanup,
+seek/flush refusals on `/dev/null`, and `/dev/full` write failures
+surface as errors; EINTR is retried by the runtime contracts. Real
+block-device transfers still need a privileged run (TOOL-41 hardware):
+unprivileged opens of `/dev/rdisk4` fail with EACCES on macOS.
+
+Two smallest upstream additions are requested with probe evidence:
+positioned read/write on raw descriptors
+([xsh#1816](https://github.com/laputa-systems/xsh/issues/1816)) and
+descriptor flush including guarded `DKIOCSYNCHRONIZECACHE`
+([xsh#1817](https://github.com/laputa-systems/xsh/issues/1817)).
+Until they land, seek+loop and path-based flush dispatch are the
+documented Toolbox-side behavior, with no silent buffered fallback.
+
 ## Hardware gate
 
 TOOL-41 is independent of this contract work. A spare 2 GB SD card

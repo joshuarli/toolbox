@@ -13,17 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-43 · P1 · Qualify reusable XSH positioned and direct I/O primitives
-
-- **Area:** disk · stdlib
-- **Where:** XSH released API, new Toolbox I/O fixture tests
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Reuse XSH fd/bytes/fs/time/random/guarded ioctl APIs. Demonstrate exact missing capabilities before requesting smallest upstream XSH additions (aligned reusable buffer, positioned read/write, uncached platform options, error/short transfer, flush, monotonic timing, CRC32C). No unsafe arbitrary ioctl or whole workload intrinsic; XSH owns algorithms. Pin releases after upstream tests; no Python/C helper or fio fallback.
-- **Acceptance:** `disk-io` task: regular-file and native disposable block fixtures, 512/4096 alignment, offsets/tails, EOF, short I/O, EINTR/EIO/ENOSPC, cancellation, flush failure, descriptor cleanup and strict read-only handle; no silent buffered fallback. Test Linux musl amd64/arm64 and macOS arm64.
-- **Fix with:** none
-- **Effort:** M
-- **Blocked by:** TOOL-42
-
 ### TOOL-44 · P1 · Port disk inventory and attachment-bound safety
 
 - **Area:** disk · platform

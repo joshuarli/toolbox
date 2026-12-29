@@ -12,6 +12,16 @@ coverage:
 	mkdir -p .work/coverage
 	uv run --locked pytest -p no:parallel --cov=src/tool --cov-branch --cov-report=term --cov-report=json:.work/coverage/report.json
 
+.PHONY: disk-io
+disk-io:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-io; \
+	bootstrap/xsh-products .work/tmp/disk-io/provenance.json > .work/tmp/disk-io/products.env; \
+	. .work/tmp/disk-io/products.env; \
+	"$$XSHT" check xsh/disk/diskio.xsh xsh/disk/tests/diskio_test.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: disk-contract
 disk-contract:
 	@set -eu; \
