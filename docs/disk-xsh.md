@@ -151,6 +151,26 @@ verify on scratch files, three-block corruption detection with exact
 first offset, sampled regions on a sparse 2 GiB file, cancellation and
 flush failure. 44 native tests pass on macOS arm64.
 
+## TOOL-47 shred and ATA erase
+
+`xsh/disk/shred.xsh` ports naive range planning (disk and partition
+edges plus seeded scattered spans, merged and disjoint), verified zero
+overwrite with flush-then-read-back, and the ATA Enhanced Security
+Erase sequence with password compensation and recovery, mirroring the
+Python worker's messages and ordering. ATA commands go through the
+guarded `linux.sg_io_command` pass-through with CDBs built here;
+identity parsing, register decoding and validation are pure and tested
+against the Python vectors. Execution revalidates attachment identity
+and erasability before and during destructive passes, and unmounted
+proof gates raw access. `make disk-shred` runs 51 native tests
+including scratch-file naive and overwrite executions.
+
+Not yet hardware-proven: no ATA device is attached in this environment
+(the SD reader is not an ATA device), so erase/recovery sequences are
+verified at the CDB/validation/state level only. macOS device-cache
+flush reports unsupported until the guarded DKIOCSYNCHRONIZECACHE
+ioctl exists upstream (xsh#1817); Linux uses `blockdev_flush`.
+
 ## Hardware gate
 
 TOOL-41 is independent of this contract work. A spare 2 GB SD card

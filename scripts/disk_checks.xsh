@@ -1,5 +1,5 @@
 ##! Run the native disk fixtures with the pinned runtime and checker.
-enum Gate { Contract, Safety, Io, Workloads, Integrity }
+enum Gate { Contract, Safety, Io, Workloads, Integrity, Shred }
 
 cli main(name: Str) {
   let gate = match name {
@@ -8,6 +8,7 @@ cli main(name: Str) {
     "disk-io" => Io
     "disk-workloads" => Workloads
     "disk-integrity" => Integrity
+    "disk-shred" => Shred
     else => { fail "unknown disk check" }
   }
   let temp = fs.cwd()? / ".work/tmp"
@@ -26,6 +27,7 @@ cli main(name: Str) {
     Io => [p"xsh/disk/diskio.xsh", p"xsh/disk/tests/diskio_test.xsh"]
     Workloads => [p"xsh/disk/workloads.xsh", p"xsh/disk/tests/workloads_test.xsh"]
     Integrity => [p"xsh/disk/integrity.xsh", p"xsh/disk/tests/integrity_test.xsh"]
+    Shred => [p"xsh/disk/shred.xsh", p"xsh/disk/backend.xsh", p"xsh/disk/tests/shred_test.xsh"]
     Contract | Safety => [@g"xsh/disk/*.xsh", @g"xsh/disk/tests/*.xsh"]
   }
   run $xsht check @inputs

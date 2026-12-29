@@ -13,17 +13,6 @@ Next: 49
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-47 · P1 · Port shred and ATA erase/recovery without widening authority
-
-- **Area:** disk · destructive orchestration
-- **Where:** src/tool/disk/{shred_worker,ata,core}.py, tests/test_disk_shred.py, tests/test_disk_ata.py
-- **Problem:** Native disk migration contract in docs/roadmap.md#planned-xsh-migration.
-- **Recommendation:** Port existing partial random overwrite, zero-and-read-back, ATA capability/status/temporary-password recovery and refusal-only stubs; use same safety gate as qualification. Preserve bounded write regions, cache flush semantics, warning that partial writes are recoverable, and distinction between host overwrite and purge. Keep ATA protocol effect narrow and test through fake transport; no real firmware commands in CI.
-- **Acceptance:** `disk-shred` task: exact region/byte bounds and confirmations, zero overwrite/read-back, failure/cancel/flush reporting, ATA encoded request/status/recovery controls and no unsafe command on unsupported bridge, unknown state or rejected target; test only scratch artifacts.
-- **Fix with:** none
-- **Effort:** M
-- **Blocked by:** TOOL-43, TOOL-44
-
 ### TOOL-48 · P1 · Cut over tool disk and eliminate runtime fio/Python disk closure
 
 - **Area:** disk · integration
