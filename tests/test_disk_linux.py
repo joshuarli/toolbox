@@ -7,7 +7,13 @@ from unittest.mock import patch
 import pytest
 
 from tool.disk import linux
-from tool.disk.core import DiskError, DiskInfo, whole_disk_for_identifier
+from tool.disk.core import (
+    DiskError,
+    DiskInfo,
+    format_disk,
+    print_disk,
+    whole_disk_for_identifier,
+)
 
 
 def _write(path: Path, text: str) -> None:
@@ -25,8 +31,11 @@ def _fake_usb_disk(block_root: Path) -> None:
     _write(base / "diskseq", "26\n")
     _write(base / "device" / "vendor", "SanDisk \n")
     _write(base / "device" / "model", "Cruzer\n")
+    _write(base / "queue" / "scheduler", "[mq-deadline] none\n")
     _write(base / "sdb1" / "partition", "1\n")
+    _write(base / "sdb1" / "size", "5586912\n")
     _write(base / "sdb2" / "partition", "2\n")
+    _write(base / "sdb2" / "size", "204800\n")
 
 
 def test_usb_disk_description_from_sysfs(tmp_path: Path) -> None:
@@ -50,6 +59,85 @@ def test_usb_disk_description_from_sysfs(tmp_path: Path) -> None:
     assert info.bus_protocol == "USB"
     assert info.media_name == "SanDisk Cruzer"
     assert info.solid_state is None
+    assert info.io_scheduler == "mq-deadline"
+    assert [(p.identifier, p.size, p.mountpoint) for p in info.partitions] == [
+        ("sdb1", 5586912 * 512, "/media/CLR_ISO"),
+        ("sdb2", 204800 * 512, ""),
+    ]
+
+
+def test_usb_link_speed_and_hub_path(tmp_path: Path) -> None:
+    sys_root = tmp_path / "sys"
+    usb_devices = tmp_path / "usb-devices"
+    scsi_device = (
+        sys_root
+        / "devices/pci0000:00/0000:00:1a.7/usb1/1-1/1-1.2/1-1.2:1.0/host8/target8:0:0/8:0:0:0"
+    )
+    scsi_device.mkdir(parents=True)
+    _write(scsi_device / "vendor", "USB\n")
+    _write(scsi_device / "model", "Fash Disk\n")
+    block_root = sys_root / "block"
+    base = block_root / "sdf"
+    base.mkdir(parents=True)
+    (base / "device").symlink_to(scsi_device)
+    _write(base / "size", "4096000\n")
+    _write(base / "queue" / "logical_block_size", "512\n")
+    _write(base / "queue" / "rotational", "1\n")
+    _write(base / "removable", "1\n")
+    _write(base / "ro", "0\n")
+    _write(usb_devices / "1-1" / "product", "USB 2.0 Hub\n")
+    _write(usb_devices / "1-1" / "idVendor", "1a40\n")
+    _write(usb_devices / "1-1" / "idProduct", "0101\n")
+    _write(usb_devices / "1-1.2" / "speed", "12\n")
+    _write(usb_devices / "1-1.2" / "serial", "ABC123\n")
+    _write(usb_devices / "1-1.2" / "version", "1.10\n")
+
+    data = linux.disk_info_from_sysfs(
+        "sdf", block_root, mounts=[], smart_status="", usb_devices=usb_devices
+    )
+    info = DiskInfo.from_plist(data)
+    assert info.transport_speed_mbps == 12
+    assert info.transport_path == "usb1 / 1-1 USB 2.0 Hub (1a40:0101) / port 2"
+    assert info.serial_number == "ABC123"
+    assert info.transport_version == "1.10"
+    assert "USB 12 Mb/s" in format_disk(info)
+
+
+def test_print_disk_shows_link_speed_and_bus_path(capsys: pytest.CaptureFixture[str]) -> None:
+    info = DiskInfo.from_plist(
+        {
+            "DeviceIdentifier": "sdb",
+            "DeviceNode": "/dev/sdb",
+            "WholeDisk": True,
+            "Writable": True,
+            "WritableMedia": True,
+            "BusProtocol": "USB",
+            "TotalSize": 64_000_000_000,
+            "DeviceBlockSize": 512,
+            "TransportSpeedMbps": 480,
+            "TransportPath": "usb1 / 1-1 USB 2.0 Hub (1a40:0101) / port 1",
+            "SerialNumber": "ABC123",
+            "TransportVersion": "2.00",
+            "IOScheduler": "mq-deadline",
+            "Partitions": [
+                {
+                    "DeviceIdentifier": "sdb1",
+                    "Size": 2860498944,
+                    "MountPoint": "/media/CLR_ISO",
+                    "FilesystemType": "iso9660",
+                }
+            ],
+        }
+    )
+    print_disk(info)
+    out = capsys.readouterr().out
+    assert "link speed: 480 Mb/s" in out
+    assert "bus path:   usb1 / 1-1 USB 2.0 Hub (1a40:0101) / port 1" in out
+    assert "usb version: 2.00" in out
+    assert "serial:     ABC123" in out
+    assert "io sched:   mq-deadline" in out
+    assert "sdb1" in out
+    assert "iso9660 mounted at /media/CLR_ISO" in out
 
 
 def test_internal_sata_disk_is_not_erasable(tmp_path: Path) -> None:

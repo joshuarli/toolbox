@@ -41,6 +41,14 @@ MIB = 1024 * KIB
 
 
 @dataclass(frozen=True, slots=True)
+class PartitionInfo:
+    identifier: str
+    size: int
+    mountpoint: str
+    filesystem: str
+
+
+@dataclass(frozen=True, slots=True)
 class DiskInfo:
     identifier: str
     device_node: str
@@ -60,6 +68,12 @@ class DiskInfo:
     block_size: int
     solid_state: bool | None
     smart_status: str
+    transport_speed_mbps: float | None = None
+    transport_path: str = ""
+    serial_number: str = ""
+    transport_version: str = ""
+    io_scheduler: str = ""
+    partitions: tuple[PartitionInfo, ...] = ()
 
     @classmethod
     def from_plist(cls, data: Mapping[str, object]) -> DiskInfo:
@@ -85,6 +99,12 @@ class DiskInfo:
                 return 0
             return value if isinstance(value, int) else 0
 
+        def number(key: str) -> float | None:
+            value = data.get(key)
+            if isinstance(value, bool):
+                return None
+            return float(value) if isinstance(value, int | float) else None
+
         def mounted_state() -> bool | None:
             mounted = data.get("Mounted")
             if isinstance(mounted, bool):
@@ -102,6 +122,30 @@ class DiskInfo:
             raw_node = f"/dev/r{identifier}"
 
         writable = boolean("Writable") and boolean("WritableMedia")
+
+        def partitions() -> tuple[PartitionInfo, ...]:
+            raw = data.get("Partitions")
+            if not isinstance(raw, list):
+                return ()
+            result: list[PartitionInfo] = []
+            for entry in raw:
+                if not isinstance(entry, Mapping):
+                    continue
+                identifier_value = entry.get("DeviceIdentifier")
+                size_value = entry.get("Size")
+                mountpoint_value = entry.get("MountPoint")
+                filesystem_value = entry.get("FilesystemType")
+                result.append(
+                    PartitionInfo(
+                        identifier=identifier_value if isinstance(identifier_value, str) else "",
+                        size=size_value
+                        if isinstance(size_value, int) and not isinstance(size_value, bool)
+                        else 0,
+                        mountpoint=mountpoint_value if isinstance(mountpoint_value, str) else "",
+                        filesystem=filesystem_value if isinstance(filesystem_value, str) else "",
+                    )
+                )
+            return tuple(result)
 
         return cls(
             identifier=identifier,
@@ -122,6 +166,12 @@ class DiskInfo:
             block_size=integer("DeviceBlockSize"),
             solid_state=tri_boolean("SolidState"),
             smart_status=string("SMARTStatus"),
+            transport_speed_mbps=number("TransportSpeedMbps"),
+            transport_path=string("TransportPath"),
+            serial_number=string("SerialNumber"),
+            transport_version=string("TransportVersion"),
+            io_scheduler=string("IOScheduler"),
+            partitions=partitions(),
         )
 
     @property
@@ -356,9 +406,15 @@ def refusal(info: DiskInfo, require: Callable[[DiskInfo], None]) -> str | None:
     return None
 
 
+def _format_speed(speed_mbps: float) -> str:
+    return f"{speed_mbps:g} Mb/s"
+
+
 def format_disk(info: DiskInfo) -> str:
     size = format_size(info.total_size)
     detail = info.bus_protocol or info.media_type or "(unknown)"
+    if info.transport_speed_mbps is not None:
+        detail = f"{detail} {_format_speed(info.transport_speed_mbps)}"
     return f"{info.device_node} — {info.media_name or '(unknown)'} — {size} — {detail}"
 
 
@@ -526,11 +582,27 @@ def print_disk(info: DiskInfo) -> None:
     print(f"media:      {info.media_name or '(unknown)'}")
     print(f"medium:     {medium}")
     print(f"protocol:   {info.bus_protocol or '(unknown)'}")
+    if info.transport_speed_mbps is not None:
+        print(f"link speed: {_format_speed(info.transport_speed_mbps)}")
+    if info.transport_path:
+        print(f"bus path:   {info.transport_path}")
+    if info.transport_version:
+        print(f"usb version: {info.transport_version}")
+    if info.serial_number:
+        print(f"serial:     {info.serial_number}")
+    if info.io_scheduler:
+        print(f"io sched:   {info.io_scheduler}")
     print(f"capacity:   {format_size(info.total_size)}")
     print(f"block size: {info.block_size} bytes")
     print(f"internal:   {_tri_state_label(info.internal)}")
     print(f"ejectable:  {_tri_state_label(info.ejectable)}")
     print(f"SMART:      {smart}")
+    if info.partitions:
+        print("partitions:")
+        for partition in info.partitions:
+            detail = partition.filesystem or "unknown fs"
+            mounted = f" mounted at {partition.mountpoint}" if partition.mountpoint else ""
+            print(f"  {partition.identifier:<12} {format_size(partition.size)}  {detail}{mounted}")
 
 
 def _identity(info: DiskInfo) -> tuple[object, ...]:

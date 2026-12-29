@@ -24,6 +24,7 @@ from tool.disk.errors import DiskError
 
 SYS_BLOCK = Path("/sys/block")
 PROC_MOUNTS = Path("/proc/mounts")
+USB_DEVICES = Path("/sys/bus/usb/devices")
 
 _WHOLE_RE = re.compile(r"^(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
 _PARTITION_SUFFIX_RE = re.compile(r"^(?:\d+|p\d+)$")
@@ -158,6 +159,85 @@ def _transport(identifier: str, block_root: Path) -> tuple[str, bool | None]:
     return "", None
 
 
+_USB_SEGMENT_RE = re.compile(r"\d+-\d+(?:\.\d+)*")
+
+
+def _usb_link(
+    identifier: str, block_root: Path, usb_devices: Path
+) -> tuple[float | None, str, str, str]:
+    """Return negotiated USB link speed, bus path, serial, and USB version.
+
+    The path names the root bus, each hub above the device, and the device's
+    port on its parent hub, for example ``usb1 / 1-1 USB 2.0 Hub / port 2``.
+    """
+    try:
+        resolved = (block_root / identifier / "device").resolve()
+    except OSError:
+        return None, "", "", ""
+    parts = resolved.parts
+    bus_index = next((i for i, part in enumerate(parts) if re.fullmatch(r"usb\d+", part)), None)
+    if bus_index is None:
+        return None, "", "", ""
+    segments: list[str] = []
+    for part in parts[bus_index + 1 :]:
+        if _USB_SEGMENT_RE.fullmatch(part):
+            segments.append(part)
+        elif segments:
+            break
+    if not segments:
+        return None, parts[bus_index], "", ""
+    device_segment = segments[-1]
+    speed: float | None = None
+    speed_text = _read_text(usb_devices / device_segment / "speed")
+    if speed_text is not None:
+        try:
+            speed = float(speed_text.strip())
+        except ValueError:
+            speed = None
+    port_text = device_segment.rsplit(".", 1)[-1].rsplit("-", 1)[-1]
+    try:
+        port = int(port_text)
+    except ValueError:
+        port_text = ""
+        port = 0
+    labels = [parts[bus_index]]
+    for segment in segments[:-1]:
+        label = segment
+        product = (_read_text(usb_devices / segment / "product") or "").strip()
+        vendor = (_read_text(usb_devices / segment / "idVendor") or "").strip()
+        product_id = (_read_text(usb_devices / segment / "idProduct") or "").strip()
+        if product:
+            label = f"{segment} {product}"
+            if vendor and product_id:
+                label = f"{label} ({vendor}:{product_id})"
+        labels.append(label)
+    labels.append(f"port {port}" if port_text else device_segment)
+    serial = (_read_text(usb_devices / device_segment / "serial") or "").strip()
+    version = (_read_text(usb_devices / device_segment / "version") or "").strip()
+    return speed, " / ".join(labels), serial, version
+
+
+def _io_scheduler(base: Path) -> str:
+    text = _read_text(base / "queue" / "scheduler")
+    if text is None:
+        return ""
+    for token in text.split():
+        if token.startswith("[") and token.endswith("]"):
+            return token[1:-1]
+    return text.strip()
+
+
+def _mounted_filesystem(device: str) -> str:
+    text = _read_text(PROC_MOUNTS)
+    if text is None:
+        return ""
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and _unescape_mount(fields[0]) == device:
+            return fields[2]
+    return ""
+
+
 def _media_name(identifier: str, block_root: Path) -> str:
     device = block_root / identifier / "device"
     vendor = (_read_text(device / "vendor") or "").strip()
@@ -199,6 +279,7 @@ def disk_info_from_sysfs(
     block_root: Path = SYS_BLOCK,
     mounts: Sequence[tuple[str, str]] | None = None,
     smart_status: str | None = None,
+    usb_devices: Path = USB_DEVICES,
 ) -> dict[str, object]:
     """Build the disk description dictionary for one whole disk from sysfs."""
     if not _is_whole_disk_name(identifier):
@@ -220,6 +301,23 @@ def disk_info_from_sysfs(
     removable_flag = None if removable is None else removable == 1
     writable = read_only == 0
     pairs = _mounts(block_root, mounts)
+    if transport == "USB":
+        link_speed, link_path, link_serial, link_version = _usb_link(identifier, block_root, usb_devices)
+    else:
+        link_speed, link_path, link_serial, link_version = None, "", "", ""
+    serial_number = link_serial or (_read_text(base / "device" / "serial") or "").strip()
+    partition_entries: list[dict[str, object]] = []
+    for name in partition_names(identifier, block_root):
+        partition_sectors = _read_int(base / name / "size") or 0
+        mountpoint = _mountpoint_for(f"/dev/{name}", pairs) or ""
+        partition_entries.append(
+            {
+                "DeviceIdentifier": name,
+                "Size": partition_sectors * logical_block,
+                "MountPoint": mountpoint,
+                "FilesystemType": _mounted_filesystem(f"/dev/{name}") if mountpoint and mounts is None else "",
+            }
+        )
     return {
         "DeviceIdentifier": identifier,
         "DeviceNode": f"/dev/{identifier}",
@@ -240,6 +338,12 @@ def disk_info_from_sysfs(
         "DeviceBlockSize": logical_block,
         "SolidState": solid_state,
         "SMARTStatus": _smart_status(identifier) if smart_status is None else smart_status,
+        "TransportSpeedMbps": link_speed,
+        "TransportPath": link_path,
+        "SerialNumber": serial_number,
+        "TransportVersion": link_version,
+        "IOScheduler": _io_scheduler(base),
+        "Partitions": partition_entries,
     }
 
 
