@@ -133,7 +133,12 @@ pure round_half_up(value: Float) -> Int {
 }
 
 ## Builds the pass-2 ffmpeg command for one file.
-export proc build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain: Float) -> Result[List[Str], Str] {
+export proc build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain: Float, sysname: Str) -> Result[List[Str], Str] {
+  let encoder = match sysname {
+    "Darwin" => "aac_at"
+    "Linux" => "aac"
+    else => { return Err(f"unsupported loudnorm host: {sysname}") }
+  }
   let estimated = match probe.with_estimated_bitrates(src, info) {
     Ok(value) => value,
     Err(e) => {
@@ -153,7 +158,7 @@ export proc build_cmd(src: Path, dst: Path, info: probe.ProbeInfo, gain: Float) 
     "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1",
     "-i", src.display(),
     "-map", "0", "-c", "copy",
-    "-c:a:0", "aac_at",
+    "-c:a:0", encoder,
     "-b:a:0", probe.target_audio_bitrate(channels, source_kbps),
     "-filter:a:0", f"volume={gain.format(precision: 2)}dB",
     "-map_metadata", "0", "-map_chapters", "0",
@@ -411,7 +416,11 @@ export proc normalize(src: Path) -> Result[Int, Str] {
     let _ = staged.remove()
     let _ = stage_dir.remove_dir()
   }
-  let argv = match build_cmd(src, staged, info, gain) {
+  let host = match system.uname() {
+    Ok(value) => value,
+    Err(e) => { return Err(f"Error: {e.message}") },
+  }
+  let argv = match build_cmd(src, staged, info, gain, host.sysname) {
     Ok(value) => value,
     Err(e) => {
       return Err(f"Error: {e}")
