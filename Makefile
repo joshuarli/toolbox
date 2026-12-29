@@ -52,6 +52,16 @@ disk-integrity:
 	"$$XSHT" check xsh/disk/integrity.xsh xsh/disk/tests/integrity_test.xsh; \
 	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
 
+.PHONY: disk-shred
+disk-shred:
+	@set -eu; \
+	root=$$PWD; \
+	mkdir -p .work/tmp/disk-shred; \
+	bootstrap/xsh-products .work/tmp/disk-shred/provenance.json > .work/tmp/disk-shred/products.env; \
+	. .work/tmp/disk-shred/products.env; \
+	"$$XSHT" check xsh/disk/shred.xsh xsh/disk/backend.xsh xsh/disk/tests/shred_test.xsh; \
+	(cd xsh/disk && DL_XSH="$$XSH" TMPDIR="$$root/.work/tmp" "$$XSHT" test .)
+
 .PHONY: disk-contract
 disk-contract:
 	@set -eu; \
