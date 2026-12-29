@@ -13,17 +13,6 @@ Next: 68
 - **Fix with:** none
 - **Effort:** M
 
-### TOOL-66 · P1 · shred/ATA flush semantics: typed outcomes, no swallowed refusals
-
-- **Area:** disk · destructive orchestration
-- **Where:** src/tool/disk_xsh/shred.xsh, src/tool/disk_xsh/diskio.xsh, xsh/disk/tests
-- **Problem:** Reopens TOOL-47 in part. diskio.flush_tolerate converts ENOTTY/EINVAL/EOPNOTSUPP on /dev/* into success, so shred write phases can report completion with unconfirmed persistence; verdict wording distinguishes errors but not unconfirmed flush.
-- **Recommendation:** Route all flushes through typed Confirmed/Unsupported/Failed outcomes; shred results and verdicts distinguish confirmed persistence from unconfirmed; unsupported flush on a destructive path surfaces as its own failure class, never success.
-- **Acceptance:** disk-shred task: flush confirmed/unsupported/failed cases report distinctly; verdict never claims completed persistence on unsupported flush; existing region/ATA controls unchanged.
-- **Fix with:** none
-- **Effort:** S
-- **Blocked by:** TOOL-63
-
 ### TOOL-67 · P2 · launcher dispatch and Makefile orchestration into XSH/Buildlib; shell only for runtime bootstrap; prune CI Python/uv
 
 - **Area:** python-exit · build
