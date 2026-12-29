@@ -35,7 +35,7 @@ cli main(name: Str) {
     env ({DL_XSH: xsh, TMPDIR: temp.display()}) { run $xsht test . }
   }
   if gate == .Contract {
-    env ({XSH: xsh}) { run uv run python xsh/disk/fixtures/check.py }
+    env ({XSH: xsh}) { run $xsh xsh/disk/fixtures/check.xsh }
   }
   Ok(())
 }
