@@ -42,3 +42,9 @@ export const HELP_GENERATE_LIBRARY_FETCH: Str = "usage: tool movies generate-lib
 
 ## Usage block for generate-library-fetch errors.
 export const USAGE_GENERATE_LIBRARY_FETCH: Str = "usage: tool movies generate-library fetch [-h] query"
+
+## Full prepare help output.
+export const HELP_PREPARE: Str = "usage: tool movies prepare [-h] [--ffmpeg-only] paths [paths ...]\n\nWrite an Apple-ready MP4 beside each movie, merging matching .srt files and\nshrinking video where measured quality holds. Sources are kept. Ctrl-C\ndiscards the unfinished movie, keeps finished ones and exits 130; run the\ncommand again to continue.\n\npositional arguments:\n  paths          movie files or directories\n\noptions:\n  -h, --help     show this help message and exit\n  --ffmpeg-only  encode on the CPU with FFmpeg's x265 instead of VideoToolbox:\n                 far slower, but smaller for its quality and held to a higher\n                 fidelity gate\n\nExamples: tool movies prepare ~/Downloads/movies Full reference: tool --help.\n"
+
+## Usage block for prepare errors.
+export const USAGE_PREPARE: Str = "usage: tool movies prepare [-h] [--ffmpeg-only] paths [paths ...]"

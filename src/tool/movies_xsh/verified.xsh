@@ -761,7 +761,8 @@ export proc encode_sidecar(ffmpeg: Str, movie: MovieT, external: List[probe.Prob
   validate_tracks(expected, info.streams)
 }
 
-pure stem_of(name: Str) -> Str {
+## Filename stem without its final extension.
+export pure stem_of(name: Str) -> Str {
   var dot = -1
   var i = 0
   while i < name.byte_len() {
@@ -777,7 +778,8 @@ pure stem_of(name: Str) -> Str {
   }
 }
 
-pure suffix_of(name: Str) -> Str {
+## Lowercased filename extension with dot, or empty.
+export pure suffix_of(name: Str) -> Str {
   var dot = -1
   var i = 0
   while i < name.byte_len() {
@@ -793,14 +795,16 @@ pure suffix_of(name: Str) -> Str {
   }
 }
 
-proc resolve_path(path: Path) -> Path {
+## Resolves a path, falling back to the input on failure.
+export proc resolve_path(path: Path) -> Path {
   match path.resolve() {
     Ok(value) => value,
     Err(_) => path,
   }
 }
 
-proc replace_suffix(path: Path, suffix: Str) -> Path {
+## Replaces a path's filename extension.
+export proc replace_suffix(path: Path, suffix: Str) -> Path {
   path.parent / f"{stem_of(path.name)}{suffix}"
 }
 

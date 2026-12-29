@@ -15,12 +15,7 @@ def cmd_encode(args: argparse.Namespace) -> None:
 
 
 def cmd_prepare(args: argparse.Namespace) -> None:
-    from tool.movies import prepare
-
-    try:
-        prepare.prepare_paths(args.paths, prepare.X265 if args.ffmpeg_only else prepare.VIDEOTOOLBOX)
-    except (OSError, RuntimeError, ValueError) as error:
-        raise SystemExit(str(error)) from error
+    raise SystemExit("tool movies prepare runs through the native entry")
 
 
 def cmd_verified(args: argparse.Namespace) -> None:

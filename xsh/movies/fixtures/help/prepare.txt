@@ -1,0 +1,17 @@
+usage: tool movies prepare [-h] [--ffmpeg-only] paths [paths ...]
+
+Write an Apple-ready MP4 beside each movie, merging matching .srt files and
+shrinking video where measured quality holds. Sources are kept. Ctrl-C
+discards the unfinished movie, keeps finished ones and exits 130; run the
+command again to continue.
+
+positional arguments:
+  paths          movie files or directories
+
+options:
+  -h, --help     show this help message and exit
+  --ffmpeg-only  encode on the CPU with FFmpeg's x265 instead of VideoToolbox:
+                 far slower, but smaller for its quality and held to a higher
+                 fidelity gate
+
+Examples: tool movies prepare ~/Downloads/movies Full reference: tool --help.

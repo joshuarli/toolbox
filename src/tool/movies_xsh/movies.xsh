@@ -5,6 +5,7 @@
 use helptexts
 use library
 use loudnorm
+use prepare
 use merge
 use mkv
 use scan
@@ -234,6 +235,49 @@ if argv[0] == "scan" {
         eprint $message
         exit 1
       }
+    }
+  }
+} else if argv[0] == "prepare" {
+  var paths: List[Path] = []
+  var ffmpeg_only = false
+  var extras: List[Str] = []
+  var i = 1
+  var options_done = false
+  while i < argv.len() {
+    let token = argv[i]
+    if !options_done and token == "--" {
+      options_done = true
+    } else if !options_done and (token == "-h" or token == "--help") {
+      print_help(helptexts.HELP_PREPARE)
+      exit 0
+    } else if !options_done and token == "--ffmpeg-only" {
+      ffmpeg_only = true
+    } else if !options_done and token.starts_with("-") and token != "-" {
+      if token.starts_with("--ffmpeg-only=") {
+        fail_usage(helptexts.USAGE_PREPARE, "tool movies prepare", f"argument --ffmpeg-only: ignored explicit argument '{token.split("=")[1]}'")
+      } else {
+        fail_usage(helptexts.USAGE_PREPARE, "tool movies prepare", f"unrecognized arguments: {token}")
+      }
+    } else {
+      paths += [Path(token)]
+    }
+    i += 1
+  }
+  if paths.is_empty() {
+    fail_usage(helptexts.USAGE_PREPARE, "tool movies prepare", "the following arguments are required: paths")
+  }
+  var swift_source = p"hardware_decode.swift"
+  match process.script_path() {
+    Ok(script) => {
+      swift_source = script.parent / "hardware_decode.swift"
+    }
+    Err(_) => {}
+  }
+  match prepare.prepare_paths_cmd(paths, swift_source, ffmpeg_only) {
+    Ok(code) => exit code,
+    Err(message) => {
+      eprint $message
+      exit 1
     }
   }
 } else {
