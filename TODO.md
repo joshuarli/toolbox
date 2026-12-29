@@ -14,16 +14,6 @@ Next: 62
 - **Effort:** S
 - **Blocked by:** hardware: a spare SD card with reader and an external drive
 
-### TOOL-54 · P3 · port movies merge-srt to XSH
-
-- **Area:** python-exit
-- **Where:** src/tool/movies/merge_srt.py
-- **Problem:** merge-srt does SRT parse/merge/retime work in Python; self-contained text processing.
-- **Recommendation:** Port to XSH entry subcommand with native tests; fixture SRTs cover retiming and overlap recording.
-- **Acceptance:** Native merge-srt tests pass; golden outputs match Python fixtures.
-- **Fix with:** none
-- **Effort:** M
-
 ### TOOL-55 · P3 · port movies crop detection to XSH
 
 - **Area:** python-exit
