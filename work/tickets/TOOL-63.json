@@ -1,0 +1,19 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/toolbox",
+    "id": "TOOL-63"
+  },
+  "title": "resolve xsh#1816/#1817: positioned raw-fd I/O and guarded macOS device flush primitives",
+  "priority": "P1",
+  "state": "open",
+  "problem": "Reopens TOOL-43 in part. Toolbox still seeks+reads/writes raw descriptors (non-atomic position) and cannot confirm flush on macOS raw devices (DKIOCSYNCHRONIZECACHE unavailable), so persistence evidence on macOS is unconfirmed. Issues laputa-systems/xsh#1816 and #1817 are open. Upstream fix is open as laputa-systems/xsh#1823 (positioned read_at_fd/write_at_fd, fsync_fd, sync_disk_cache_fd via DKIOCSYNCHRONIZECACHE/BLKFLSBUF, macOS direct flag mapped to F_NOCACHE; native test passes, dev-gate green except a pre-existing collections allocation test that fails identically on the untouched tree). Remaining: merge, release, Toolbox pin bump, diskio adoption. Where: upstream laputa-systems/xsh (unix/fs stdlib), src/tool/disk_xsh/diskio.xsh consumers.",
+  "recommendation": "Smallest reusable upstream primitives: positioned read/write on raw unix descriptors; fsync-by-fd plus guarded DKIOCSYNCHRONIZECACHE flush returning typed confirmed/unsupported/failed outcomes. Address macOS uncached semantics explicitly. Pin released upstream after upstream tests; Toolbox consumes, no local workaround that fakes confirmation.",
+  "done_when": [
+    "Upstream tests pass for new primitives; Toolbox diskio uses positioned I/O and typed flush outcomes; macOS device-cache flush either confirmed via ioctl or reported unsupported (never success); disk-io task covers short I/O/EINTR/EIO and flush failure."
+  ],
+  "scope": [
+    "src/tool/disk_xsh/diskio.xsh"
+  ]
+}
