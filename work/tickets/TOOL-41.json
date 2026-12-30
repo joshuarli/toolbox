@@ -19,5 +19,11 @@
   ],
   "capabilities": [
     "missing-hardware"
+  ],
+  "depends_on": [
+    {
+      "repo": "joshuarli/toolbox",
+      "id": "TOOL-63"
+    }
   ]
 }
