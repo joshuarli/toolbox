@@ -1249,7 +1249,9 @@ proc worker_main(rest: List[Str]) {
     Ok(h) => {
       let raw_path = fp"{raw}"
       defer {
-        let _ = diskio.close(h)
+        if mode != "qualify" {
+          let _ = diskio.close(h)
+        }
       }
       if mode == "scan" or mode == "bench" {
         let unmount = rest.len() > 7 and rest[7] == "1"
@@ -1364,10 +1366,15 @@ proc worker_main(rest: List[Str]) {
           }
           records += [flush_record]
         }
+        match diskio.close(h) {
+          Ok(_) => {}
+          Err(e) => {
+            records += [report.TestRecord(name: "close-device", elapsed_seconds: 0.0, failure: e.message, note: null, report: null)]
+          }
+        }
         stop_keep_awake(keepid)
         let passed = finish_suite(info, records)
         write_partial_or_fail(partial, info, records)
-        let _ = diskio.close(h)
         if passed {
           exit 0
         }

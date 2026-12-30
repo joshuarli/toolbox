@@ -75,7 +75,11 @@ tool disk
 tool disk qualify --verify-only disk4
 ```
 
-`--verify-only` accepts data from any earlier qualification; it cannot tell which run wrote it.
+Repeat `--sampled` if the original run used it. For current records,
+`--verify-only` checks that every selected extent belongs to one run.
+Without an external record of the expected identity, it cannot tell
+whether a complete, consistent image came from the most recent run.
+Legacy fio records lack a shared run identity.
 
 ## Testing without hardware
 
