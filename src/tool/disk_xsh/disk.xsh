@@ -1433,14 +1433,13 @@ proc worker_main(rest: List[Str]) {
         if !verify_only and all_passed_before {
           worker_revalidate(kind, target, "unmounted")
           var flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: null, note: null, report: null)
-          match backend.flush_device_cache(kind, raw_path) {
-            Ok(flushed) => {
-              if !flushed {
-                flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: "device cache flush unconfirmed: unsupported by this device", note: null, report: null)
-              }
+          match diskio.flush(h, raw_path) {
+            diskio.Confirmed => {}
+            diskio.Unsupported(_) => {
+              flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: "device cache flush unconfirmed: unsupported by this device", note: null, report: null)
             }
-            Err(e) => {
-              flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: e.message, note: null, report: null)
+            diskio.Failed(message) => {
+              flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: message, note: null, report: null)
             }
           }
           records += [flush_record]

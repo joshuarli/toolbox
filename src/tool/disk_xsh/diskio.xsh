@@ -88,18 +88,19 @@ export proc read_at(h: DiskHandle, offset: Int, length: Int, alignment: Int = 0,
       f.read_at(offset, length)
     }
     Fd(fd) => {
-      let _ = unix.seek_fd(fd, offset)?
       var chunks: List[Bytes] = []
       var remaining = length
+      var consumed = 0
       var done = false
       while remaining > 0 and !done {
         check_deadline(deadline_ns)?
         let want = if remaining < CHUNK { remaining } else { CHUNK }
-        let data = unix.read_fd(fd, want)?
+        let data = unix.read_at_fd(fd, offset + consumed, want)?
         if data.len() == 0 {
           done = true
         } else {
           chunks += [data]
+          consumed += data.len()
           remaining -= data.len()
         }
       }
@@ -122,11 +123,10 @@ export proc write_at(h: DiskHandle, offset: Int, data: Bytes, alignment: Int = 0
       data.len()
     }
     Fd(fd) => {
-      let _ = unix.seek_fd(fd, offset)?
       var pos = 0
       while pos < data.len() {
         check_deadline(deadline_ns)?
-        let n = unix.write_fd(fd, data[pos..])?
+        let n = unix.write_at_fd(fd, offset + pos, data[pos..])?
         if n <= 0 {
           return Err(IoError.Unsupported(f"write made no progress at offset {offset + pos}"))
         }
@@ -154,10 +154,10 @@ export pure classify_flush_error(message: Str, is_device: Bool) -> FlushOutcome 
 }
 
 ## Flushes written data toward stable storage and reports the typed
-## outcome. Regular files sync through their descriptor or path; raw
-## descriptors flush by path (blockdev flush on Linux, fsync elsewhere,
-## guarded device-cache ioctl once xsh#1817 lands). Local errors (stat)
-## surface as Failed, never as success.
+## outcome. Regular files sync through their descriptor; raw device
+## descriptors confirm through the guarded device-cache flush
+## (DKIOCSYNCHRONIZECACHE on macOS, BLKFLSBUF on Linux). Local errors
+## (stat) surface as Failed, never as success.
 export proc flush(h: DiskHandle, path: Path) -> FlushOutcome {
   let is_device = path.display().starts_with("/dev/")
   match h {
@@ -172,26 +172,14 @@ export proc flush(h: DiskHandle, path: Path) -> FlushOutcome {
         Err(e) => Failed(e.message),
         Ok(st) => {
           if st.kind == "file" {
-            match fs.fsync(path) {
+            match unix.fsync_fd(fd) {
               Ok(_) => Confirmed,
               Err(e) => classify_flush_error(e.message, is_device),
             }
           } else {
-            match system.uname() {
-              Err(e) => Failed(e.message),
-              Ok(uname) => {
-                if uname.sysname == "Linux" {
-                  match linux.blockdev_flush(path) {
-                    Ok(_) => Confirmed,
-                    Err(e) => classify_flush_error(e.message, true),
-                  }
-                } else {
-                  match fs.fsync(path) {
-                    Ok(_) => Confirmed,
-                    Err(e) => classify_flush_error(e.message, true),
-                  }
-                }
-              }
+            match unix.sync_disk_cache_fd(fd) {
+              Ok(_) => Confirmed,
+              Err(e) => classify_flush_error(e.message, true),
             }
           }
         }

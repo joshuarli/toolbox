@@ -464,15 +464,6 @@ export proc execute_naive(h: diskio.DiskHandle, kind: Str, target: safety.Target
       Ok(_) => {}
     }
   }
-  match backend.flush_device_cache(kind, path) {
-    Ok(false) => {
-      return Ok(ShredResult(failure: "could not confirm the changes were saved. Warning: device cache flush unsupported by this device.", written: written, error_count: 1, notes: notes))
-    }
-    Ok(true) => {}
-    Err(e) => {
-      return Ok(ShredResult(failure: f"could not confirm the changes were saved. Warning: device cache flush failed ({e.message}).", written: written, error_count: 1, notes: notes))
-    }
-  }
   Ok(ShredResult(failure: null, written: written, error_count: 0, notes: notes))
 }
 
@@ -533,21 +524,6 @@ export proc execute_overwrite(h: diskio.DiskHandle, kind: Str, target: safety.Ta
       }
     }
     diskio.Confirmed => {}
-  }
-  match backend.flush_device_cache(kind, path) {
-    Ok(false) => {
-      errors += 1
-      if samples.len() < MAX_SAMPLES {
-        samples += ["ERROR: zero pass at byte 0: device cache flush unsupported by this device"]
-      }
-    }
-    Ok(true) => {}
-    Err(e) => {
-      errors += 1
-      if samples.len() < MAX_SAMPLES {
-        samples += [f"ERROR: zero pass at byte 0: cache flush: {e.message}"]
-      }
-    }
   }
   var verify_offset = 0
   next_revalidation = REVALIDATE_BYTES

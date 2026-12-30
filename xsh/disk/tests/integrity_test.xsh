@@ -314,12 +314,20 @@ test test_integrity_cancellation { |ctx|
 
 test test_flush_failure_surfaces { |ctx|
   let dir = test.temp_dir(ctx, name: "integrity-flush")?
+  let h = diskio.open_raw(dir, writable: false, direct: false)?
+  match diskio.flush(h, dir) {
+    diskio.Unsupported(_) => {}
+    diskio.Confirmed => {
+      fail "device-cache flush on a directory must not confirm"
+    }
+    diskio.Failed(message) => {
+      fail f"directory flush refusal must classify unsupported, not failed: {message}"
+    }
+  }
+  diskio.close(h)?
   let path = dir / "data.bin"
   path.write(bytes.zero(4096)?)?
-  let h = diskio.open_raw(path, writable: true, direct: false)?
-  let extents = [workloads.NamedExtent(suffix: "", extent: workloads.Extent(offset: 0, size: 4096, block_size: 512))]
-  let result = integrity.run_suite(h, dir / "missing.bin", "full-integrity", extents, test_nonce()?, false, 512)?
-  assert result.failure != null
-  assert "flush" in (result.failure ?? "")
-  diskio.close(h)?
+  let fh = diskio.open_raw(path, writable: true, direct: false)?
+  assert diskio.flush(fh, path) is diskio.Confirmed
+  diskio.close(fh)?
 }

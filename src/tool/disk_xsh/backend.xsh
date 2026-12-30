@@ -80,45 +80,6 @@ export proc partition_ranges(kind: Str, identifier: Str) -> Result[List[safety.R
   }
 }
 
-pure flush_unsupported(message: Str) -> Bool {
-  "Inappropriate ioctl" in message or "Operation not supported" in message or "not supported" in message
-}
-
-## Flushes the device cache. Returns true only when the flush was
-## confirmed, false when the device has no such command (persistence
-## unconfirmed, never success); other host failures are errors. Regular
-## image files confirm through fsync on every platform. macOS raw-node
-## flush needs DKIOCSYNCHRONIZECACHE, which the pinned runtime cannot
-## issue yet (xsh#1817), so macOS devices report unsupported until that
-## guarded ioctl exists upstream.
-export proc flush_device_cache(kind: Str, raw_path: Path) -> Result[Bool, Error] {
-  if kind == "linux" {
-    match linux.blockdev_flush(raw_path) {
-      Ok(_) => Ok(true),
-      Err(e) => {
-        if flush_unsupported(e.message) {
-          Ok(false)
-        } else {
-          Err(safety.SafetyError.Refused(f"could not flush {raw_path.display()}"))
-        }
-      }
-    }
-  } else if raw_path.is_file() ?? false {
-    match fs.fsync(raw_path) {
-      Ok(_) => Ok(true),
-      Err(e) => {
-        if flush_unsupported(e.message) {
-          Ok(false)
-        } else {
-          Err(safety.SafetyError.Refused(f"could not flush {raw_path.display()}"))
-        }
-      }
-    }
-  } else {
-    Ok(false)
-  }
-}
-
 ## Validates root privileges are available without running work.
 export proc validate_privileges(kind: Str) -> Result[Unit, Error] {
   if kind == "macos" {
