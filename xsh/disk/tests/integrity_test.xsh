@@ -31,7 +31,7 @@ test test_keystream_is_offset_and_nonce_bound {
 
 test test_header_roundtrip_and_corruption {
   let extent = workloads.Extent(offset: 1048576, size: 2097152, block_size: 1048576)
-  let block = integrity.build_header_block(test_nonce()?, extent)?
+  let block = integrity.build_header_block(test_nonce()?, extent, 512)?
   match integrity.parse_header(block, extent) {
     Ok(info) => {
       assert info.nonce == test_nonce()?
@@ -155,7 +155,7 @@ test test_verify_only_detects_data_corruption { |ctx|
   tamper(path, 1049088)?
   let ro = diskio.open_regular(path, writable: false, create: false)?
   let checked = integrity.run_suite(ro, path, "verify-only", extents, bytes.zero(0)?, true, 512)?
-  assert checked.failure == null
+  assert checked.failure != null
   assert checked.mismatches == 2
   assert checked.first_mismatch_offset == 512
   diskio.close(ro)?
@@ -330,4 +330,102 @@ test test_flush_failure_surfaces { |ctx|
   let fh = diskio.open_raw(path, writable: true, direct: false)?
   assert diskio.flush(fh, path) is diskio.Confirmed
   diskio.close(fh)?
+}
+
+type Verdict = {passed: Bool, failure: Str?}
+type DiskVerdict = {passed: Bool, results: List[Verdict]}
+type Document = {passed: Bool, disks: List[DiskVerdict]}
+
+proc verify_cli(dir: Path, label: Str, expected: Str) -> Result[Unit, Error] {
+  let entry = dir / "disk.xsh"
+  let output = dir / f"{label}.json"
+  let runtime = env.get("DL_XSH") ?? ""
+  let launch = ["env", f"TOOL_XSH={runtime}", f"TOOL_DISK_ENTRY={entry.display()}", "sh", "../../tool", "disk", "qualify", "--verify-only", "--report", output.display(), "disk99"]
+  let before = (dir / "media.img").read_bytes()?
+  let result = run.capture --text sh -c "printf 'VERIFY disk99\\n' | \"$@\"" verify @launch
+  let clean = expected == ""
+  if result.status.exit_code()? != (if clean { 0 } else { 1 }) {
+    fail f"{label}: {result.stdout} {result.stderr}"
+  }
+  assert (dir / "media.img").read_bytes()? == before
+  let status = if clean { "PASS" } else { "FAIL" }
+  assert f"OVERALL (disk99): {status}" in result.stdout
+  let doc = json.decode(output.read_text()?)?.require(Document)?
+  assert doc.passed == clean
+  assert doc.disks.len() == 1
+  assert doc.disks[0].passed == clean
+  let results = doc.disks[0].results
+  assert !results.is_empty()
+  let last = results[results.len() - 1]
+  assert last.passed == clean
+  if clean {
+    assert results.len() == 2
+    assert results[0].passed
+    assert last.failure == null
+  } else {
+    assert expected in (last.failure ?? "")
+  }
+  Ok()
+}
+
+test test_qualification_cli_verdict { |ctx|
+  for sector in [512, 4096] {
+    let dir = test.temp_dir(ctx, name: f"cli-{sector}")?
+    for module in ["disk", "diskio", "helptexts", "integrity", "model", "report", "safety", "shred", "workloads"] {
+      let file = f"{module}.xsh"
+      (dir / file).write(Path(file).read_bytes()?)?
+    }
+    (dir / "backend.xsh").write(p"fixtures/image_backend.xsh".read_bytes()?)?
+    (dir / "sector").write(bytes.from_text(f"{sector}"))?
+    let path = dir / "media.img"
+    let total = 1048576 + 2 * sector
+    let extents = workloads.full_capacity_extents(total, sector)
+    if sector == 4096 {
+      path.write(bytes.zero(total)?)?
+      let entry = dir / "disk.xsh"
+      let output = dir / "write.json"
+      let runtime = env.get("DL_XSH") ?? ""
+      let launch = ["env", f"TOOL_XSH={runtime}", f"TOOL_DISK_ENTRY={entry.display()}", "sh", "../../tool", "disk", "qualify", "--seconds", "1", "--report", output.display(), "disk99"]
+      let result = run.capture --text sh -c "printf 'ERASE disk99\\n' | \"$@\"" qualify @launch
+      if !result.status.ok {
+        fail f"qualify: {result.stdout} {result.stderr}"
+      }
+      assert json.decode(output.read_text()?)?.require(Document)?.passed
+    } else {
+      let h = diskio.open_regular(path, writable: true, create: true)?
+      let written = integrity.run_suite(h, path, "full-integrity", extents, test_nonce()?, false, sector)?
+      diskio.close(h)?
+      assert written.failure == null
+    }
+    let clean = path.read_bytes()?
+    assert clean.len() == total
+    verify_cli(dir, "clean", "")?
+    tamper(path, sector - 512)?
+    verify_cli(dir, "header", "header")?
+    path.write(clean)?
+    tamper(path, sector)?
+    verify_cli(dir, "corrupt", "mismatch")?
+    path.write(clean)?
+    copy_block(path, sector, sector + 4096, sector)?
+    verify_cli(dir, "alias", "mismatch")?
+    path.write(clean)?
+    let second = diskio.open_regular(path, writable: true, create: false)?
+    let changed = integrity.run_suite(second, path, "full-integrity", [extents[1]], other_nonce()?, false, sector)?
+    diskio.close(second)?
+    assert changed.failure == null
+    verify_cli(dir, "mixed", "mixed")?
+    path.write(clean[..total - sector])?
+    verify_cli(dir, "short", "short read")?
+  }
+}
+
+test test_later_write_cannot_destroy_verified_data { |ctx|
+  let path = test.temp_dir(ctx, name: "overlap")? / "data.bin"
+  let h = diskio.open_regular(path, writable: true, create: true)?
+  let first = workloads.NamedExtent(suffix: "-first", extent: workloads.Extent(offset: 0, size: 8192, block_size: 4096))
+  let last = workloads.NamedExtent(suffix: "-last", extent: workloads.Extent(offset: 4096, size: 4096, block_size: 4096))
+  let result = integrity.run_suite(h, path, "full-integrity", [first, last], test_nonce()?, false, 4096)?
+  diskio.close(h)?
+  assert result.failure != null
+  assert result.first_mismatch_offset == 4096
 }

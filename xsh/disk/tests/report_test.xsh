@@ -37,6 +37,14 @@ test test_format_result_lines {
   assert report.format_result(failed) == "flush-device-cache       FAIL (boom) (not supported by this device) [0s]"
 }
 
+test test_counted_errors_and_empty_suites_fail_closed {
+  let data = report.ReportData(errors: 1, read: zero_stats(), write: zero_stats())
+  let record = report.TestRecord(name: "verify-only", elapsed_seconds: 1.0, failure: null, note: null, report: data)
+  assert !report.passed_of([])
+  assert !report.passed_of([record])
+  assert "FAIL" in report.format_result(record)
+}
+
 test test_banner_width {
   let banner = report.banner("SUMMARY disk4")
   assert banner.byte_len() == 72

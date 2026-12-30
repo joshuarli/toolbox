@@ -86,6 +86,8 @@ export pure format_result(record: TestRecord) -> Str {
   let failure = record.failure
   if failure != null {
     status = f"FAIL ({failure})"
+  } else if !passed(record) {
+    status = "FAIL (I/O errors)"
   }
   var note = ""
   let note_text = record.note
@@ -171,10 +173,16 @@ export proc write_partial(path: Path, info: model.DiskInfo, results: List[TestRe
   file.close()
 }
 
-pure passed_of(results: List[TestRecord]) -> Bool {
-  var ok = true
+pure passed(record: TestRecord) -> Bool {
+  let data = record.report
+  record.failure == null and (data == null or data.errors == 0)
+}
+
+## A suite needs at least one result and no failures or counted errors.
+export pure passed_of(results: List[TestRecord]) -> Bool {
+  var ok = !results.is_empty()
   for record in results {
-    if record.failure != null {
+    if !passed(record) {
       ok = false
     }
   }
@@ -184,7 +192,7 @@ pure passed_of(results: List[TestRecord]) -> Bool {
 ## Merges worker partials and writes the final report exclusively.
 export proc write_final_report(path: Path, command: Str, kind: Str, partials: List[Path]) -> Result[Unit, Error] {
   var disks: List[Any] = []
-  var all_passed = true
+  var all_passed = !partials.is_empty()
   for partial in partials {
     let text = partial.read_text()?
     let raw = json.decode(text)?
@@ -192,21 +200,14 @@ export proc write_final_report(path: Path, command: Str, kind: Str, partials: Li
     if !passed_of(typed.results) {
       all_passed = false
     }
-    let raw_map = raw.require(Map[Str, Any])?
-    let disk_any = raw_map.get("disk") ?? null
-    let results_any = raw_map.get("results") ?? null
     var results_with_passed: List[Any] = []
-    match results_any.require(List[Map[Str, Any]]) {
-      Ok(result_maps) => {
-        for result_map in result_maps {
-          results_with_passed += [result_map.set("passed", (result_map.get("failure") ?? "present") == null)]
-        }
-      }
-      Err(_) => {
-        results_with_passed += [results_any]
-      }
+    for result in typed.results {
+      results_with_passed += [{
+        name: result.name, elapsed_seconds: result.elapsed_seconds, failure: result.failure,
+        note: result.note, report: result.report, passed: passed(result),
+      }]
     }
-    disks += [{disk: disk_any, passed: passed_of(typed.results), results: results_with_passed}]
+    disks += [{disk: typed.disk, passed: passed_of(typed.results), results: results_with_passed}]
   }
   let document: Map[Str, Any] = {
     command: command,

@@ -55,6 +55,7 @@ test test_legacy_fio_data_corruption_detected { |ctx|
   let extent = workloads.Extent(offset: 0, size: 4194304, block_size: 1048576)
   let checked = verify_fixture(path, extent)?
   assert checked.mismatches >= 1
+  assert checked.failure != null
   assert checked.first_mismatch_offset == 0
 }
 
@@ -68,6 +69,7 @@ test test_legacy_fio_header_corruption_detected { |ctx|
   let extent = workloads.Extent(offset: 0, size: 4194304, block_size: 1048576)
   let checked = verify_fixture(path, extent)?
   assert checked.mismatches >= 1
+  assert checked.failure != null
   assert checked.first_mismatch_offset == 0
 }
 

@@ -265,10 +265,13 @@ export proc execute(h: diskio.DiskHandle, w: Workload, handle_size: Int, deadlin
     region_offset = extent_opt.offset
     region_size = extent_opt.size
   }
+  let timed = w.seconds > 0
+  if timed and w.extent == null {
+    region_size -= region_size % w.block_size
+  }
   if region_size <= 0 or region_size % w.block_size != 0 {
     return Err(WorkloadError.Invalid(f"invalid region size for {w.name}"))
   }
-  let timed = w.seconds > 0
   if !timed and w.extent == null {
     return Err(WorkloadError.Invalid(f"finite workload {w.name} needs an extent"))
   }

@@ -539,54 +539,6 @@ proc stop_keep_awake(pid: Int) {
   }
 }
 
-const MIB: Int = 1048576
-
-pure full_extents(info: model.DiskInfo) -> List[workloads.NamedExtent] {
-  let aligned = info.total_size - info.total_size % MIB
-  var out: List[workloads.NamedExtent] = []
-  if aligned > 0 {
-    out += [workloads.NamedExtent(suffix: "", extent: workloads.Extent(offset: 0, size: aligned, block_size: MIB))]
-  }
-  if aligned != info.total_size {
-    out += [workloads.NamedExtent(suffix: "-tail", extent: workloads.Extent(offset: aligned, size: info.total_size - aligned, block_size: info.block_size))]
-  }
-  out
-}
-
-pure sampled_extents(info: model.DiskInfo) -> List[workloads.NamedExtent] {
-  if info.total_size <= 512 * MIB {
-    return full_extents(info)
-  }
-  let regions = 20
-  var budget = info.total_size / 50
-  let cap = 8 * 1024 * MIB
-  if budget > cap {
-    budget = cap
-  }
-  var region_size = budget / regions
-  region_size -= region_size % MIB
-  if region_size <= 0 {
-    return full_extents(info)
-  }
-  let stride = info.total_size / regions
-  var out: List[workloads.NamedExtent] = []
-  for index in range(regions) {
-    var start = index * stride
-    if index == regions - 1 {
-      start = info.total_size - region_size
-    }
-    start -= start % MIB
-    if start + region_size > info.total_size {
-      continue
-    }
-    out += [workloads.NamedExtent(suffix: f"-sample{index + 1}", extent: workloads.Extent(offset: start, size: region_size, block_size: MIB))]
-  }
-  if out.is_empty() {
-    return full_extents(info)
-  }
-  out
-}
-
 proc print_info_lines(info: model.DiskInfo) {
   match model.info_lines(info) {
     Ok(lines) => {
@@ -862,7 +814,7 @@ proc run_qualify(kind: Str, parsed: Parsed) {
       print "WARNING: THIS WILL DESTROY ALL DATA ON THE DEVICE."
     }
     if parsed.sampled {
-      let regions = sampled_extents(info)
+      let regions = workloads.sampled_extents(info.total_size, info.block_size)
       var covered = 0
       for region in regions {
         covered += region.extent.size
@@ -1100,12 +1052,9 @@ proc finish_suite(info: model.DiskInfo, records: List[report.TestRecord]) -> Boo
   print ""
   print ${report.banner(f"SUMMARY {info.identifier}")}
   print ""
-  var passed = true
+  let passed = report.passed_of(records)
   for record in records {
     print ${report.format_result(record)}
-    if record.failure != null {
-      passed = false
-    }
   }
   var status = "PASS"
   if !passed {
@@ -1188,57 +1137,27 @@ proc run_bench_workloads(kind: Str, target: safety.Target, h: diskio.DiskHandle,
 
 proc run_integrity_extents(kind: Str, target: safety.Target, h: diskio.DiskHandle, raw: Path, extents: List[workloads.NamedExtent], nonce: Bytes, verify_only: Bool, kind_name: Str, records: List[report.TestRecord]) -> List[report.TestRecord] {
   var out = records
-  var stopped = false
-  for named in extents {
-    if stopped {
-      break
-    }
-    worker_revalidate(kind, target, "unmounted")
-    let name = integrity.integrity_name(kind_name, named.suffix)
-    print_banner(name)
-    match integrity.run_suite(h, raw, kind_name, [named], nonce, verify_only, target.info.block_size) {
-      Ok(suite) => {
-        var record = report.TestRecord(
-          name: name,
-          elapsed_seconds: 0.0,
-          failure: "integrity suite produced no extent",
+  match integrity.run_suite(h, raw, kind_name, extents, nonce, verify_only, target.info.block_size, attachment: integrity.Attachment(platform: kind, target: target)) {
+    Ok(suite) => {
+      for result in suite.extents {
+        print_banner(result.name)
+        let record = report.TestRecord(
+          name: result.name,
+          elapsed_seconds: result.elapsed_ns.float() / 1000000000.0,
+          failure: result.failure,
           note: null,
-          report: null,
+          report: report.ReportData(
+            errors: result.io_errors + result.mismatches,
+            read: workloads.summarize(result.read_bytes, result.blocks, result.elapsed_ns, []),
+            write: workloads.summarize(result.write_bytes, if verify_only { 0 } else { result.blocks }, result.elapsed_ns, []),
+          ),
         )
-        if !suite.extents.is_empty() {
-          let extent_res = suite.extents[0]
-          var failure = extent_res.failure
-          if failure == null {
-            var covered = extent_res.read_bytes
-            if !verify_only and extent_res.write_bytes < covered {
-              covered = extent_res.write_bytes
-            }
-            if covered != named.extent.size {
-              failure = f"covered {covered} of {named.extent.size} bytes"
-            }
-          }
-          record = report.TestRecord(
-            name: extent_res.name,
-            elapsed_seconds: extent_res.elapsed_ns.float() / 1000000000.0,
-            failure: failure,
-            note: null,
-            report: report.ReportData(
-              errors: extent_res.io_errors + extent_res.mismatches,
-              read: workloads.summarize(extent_res.read_bytes, extent_res.blocks, extent_res.elapsed_ns, []),
-              write: workloads.summarize(if verify_only { 0 } else { extent_res.write_bytes }, if verify_only { 0 } else { extent_res.blocks }, extent_res.elapsed_ns, []),
-            ),
-          )
-        }
         print ${report.format_result(record)}
         out += [record]
-        if record.failure != null and !verify_only {
-          print f"\nStopping after {name} failed; no further workload will start."
-          stopped = true
-        }
       }
-      Err(e) => {
-        worker_fail(e.message)
-      }
+    }
+    Err(e) => {
+      out += [report.TestRecord(name: kind_name, elapsed_seconds: 0.0, failure: e.message, note: null, report: null)]
     }
   }
   out
@@ -1318,7 +1237,14 @@ proc worker_main(rest: List[Str]) {
   let handle = diskio.open_raw(fp"{raw}", writable: writable_mode, direct: kind == "linux")
   match handle {
     Err(e) => {
-      worker_fail(f"cannot open {raw} for raw access: {e.message}")
+      let message = f"cannot open {raw} for raw access: {e.message}"
+      if mode == "qualify" {
+        let records = [report.TestRecord(name: "open-device", elapsed_seconds: 0.0, failure: message, note: null, report: null)]
+        let _ = finish_suite(info, records)
+        write_partial_or_fail(if rest.len() > 11 { rest[11] } else { "none" }, info, records)
+        exit 1
+      }
+      worker_fail(message)
     }
     Ok(h) => {
       let raw_path = fp"{raw}"
@@ -1394,7 +1320,7 @@ proc worker_main(rest: List[Str]) {
             worker_fail(e.message)
           }
         }
-        let extents = if sampled { sampled_extents(info) } else { full_extents(info) }
+        let extents = if sampled { workloads.sampled_extents(info.total_size, info.block_size) } else { workloads.full_capacity_extents(info.total_size, info.block_size) }
         let kind_name = if verify_only {
           if sampled { "verify-sampled" } else { "verify-only" }
         } else if sampled {
@@ -1424,13 +1350,7 @@ proc worker_main(rest: List[Str]) {
         if !failed_early {
           records = run_integrity_extents(kind, target, h, raw_path, extents, nonce, verify_only, kind_name, records)
         }
-        var all_passed_before = true
-        for rec in records {
-          if rec.failure != null {
-            all_passed_before = false
-          }
-        }
-        if !verify_only and all_passed_before {
+        if !verify_only and report.passed_of(records) {
           worker_revalidate(kind, target, "unmounted")
           var flush_record = report.TestRecord(name: "flush-device-cache", elapsed_seconds: 0.0, failure: null, note: null, report: null)
           match diskio.flush(h, raw_path) {
