@@ -1,6 +1,6 @@
 # Roadmap
 
-This document records design and acceptance contracts. The existing [TODO tracker](../TODO.md) owns concrete work and dependency ordering; do not duplicate it in a mutable Sequence. The owner activated the disk-first XSH migration on 2026-12-29. Resume from ready TOOL-42–48 records, using the existing tracker until the fleet's checked structured-ticket cutover.
+This document records design and acceptance contracts. The existing [TODO tracker](../work/tickets) owns concrete work and dependency ordering; do not duplicate it in a mutable Sequence. The owner activated the disk-first XSH migration on 2026-12-29. Resume from ready TOOL-42–48 records, using the existing tracker until the fleet's checked structured-ticket cutover.
 
 The music commands and their curation campaign left this repository in `1d6ed2e`. Read the old plan with `git show 1d6ed2e^:docs/roadmap.md`.
 

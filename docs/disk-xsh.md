@@ -1,6 +1,6 @@
 # Disk XSH migration contract
 
-Frozen baseline for the disk-first XSH campaign (TOOL-42–48 in `TODO.md`).
+Frozen baseline for the disk-first XSH campaign (TOOL-42–48 in `work/tickets/`).
 The Python implementation in `src/tool/disk/` stays the reference until
 TOOL-48 cutover; nothing here changes its behavior.
 

@@ -37,4 +37,4 @@ Personal CLI tools, invoked from the checkout as `./tool <name> ...` (a shell la
 - Disk inspection and qualification: [docs/disk.md](docs/disk.md)
 - Movie commands: [docs/movies.md](docs/movies.md)
 - Encoding, remux, and loudness: [docs/movies-encoding.md](docs/movies-encoding.md)
-- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds design and acceptance contracts. The XSH port campaign uses [TODO.md](TODO.md), TOOL-42–61; TOOL-41 is the independent physical-media gate.
+- Roadmap: [docs/roadmap.md](docs/roadmap.md) holds design and acceptance contracts. The XSH port campaign uses [work/tickets](work/tickets), TOOL-42–61; TOOL-41 is the independent physical-media gate.
