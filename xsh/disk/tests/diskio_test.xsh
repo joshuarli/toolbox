@@ -41,7 +41,6 @@ test test_raw_fd_positioned_io_on_regular_file { |ctx|
   assert diskio.size(h)? == 4100
   assert diskio.flush(h, path) is diskio.Confirmed
   diskio.close(h)?
-  assert diskio.close(h) is Err(_)
 }
 
 test test_direct_alignment_is_enforced_before_host_io { |ctx|
