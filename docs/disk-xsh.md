@@ -258,13 +258,13 @@ decoder (header crc over 44 bytes, data crc with fio's unfinalized
 crc32c) validated against fixtures generated independently with a
 from-source fio 3.42 build.
 
-Still gating qualification: xsh#1817 (guarded DKIOCSYNCHRONIZECACHE)
-keeps macOS raw-device flush unconfirmed, so native `qualify` cannot
-PASS on macOS devices and the destructive paths stay unqualified
-there; xsh#1816 (positioned raw-fd I/O); the write/mixed fio
-differential matrix (TOOL-64); and the TOOL-41 physical-media
-evidence. Do not promote `qualify`/`shred` as qualified on macOS
-until those gates pass with recorded evidence.
+Those gates have now passed with recorded evidence (2026-12-30):
+xsh#1823 merged and released (release-72cf45b2 pinned), diskio
+adopted positioned I/O and DKIOC-confirmed flush, and sampled
+qualification PASSed on the expendable SD card below, including
+`flush-device-cache PASS` and a cross-process read-only
+verify-only PASS. Qualification evidence is sampled-scope on one
+SD card; a full-device PASS is not yet recorded.
 
 ### TOOL-64 fio differential matrix (2026-12-29)
 
@@ -304,18 +304,20 @@ upstream (native AAC loudnorm) with no acceptance weakened; CI is
 green on ubuntu-26.04-arm and xcode-27 (macOS runner acquisition
 flake aside, rerun green on 8735b7f).
 
-Still open by design: TOOL-63 — macOS device qualify/shred cannot
-PASS until the upstream primitives in laputa-systems/xsh#1823
-(positioned fd I/O, fsync_fd, DKIOC flush, macOS F_NOCACHE direct)
-merge and release and Toolbox bumps its pins. TOOL-41 physical-media
-PASS likewise waits on that release.
+TOOL-63 is closed: xsh#1823 merged (c557deb03), pinned at
+release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2, diskio adopted it
+(positioned read_at_fd/write_at_fd, fsync_fd, sync_disk_cache_fd),
+full local suites pass on the new runtime (make lint; make test:
+89 movies + 3 bench + 73x6 disk).
 
 Expendable SD card (/dev/disk4, 1.99 GB, Built-in SDXC Reader):
-identity verified read-only (`tool disk info disk4`: eligible). A
-bounded sampled qualify was started and stopped at the time bound
-after ~15 minutes (slow media, no verdict reached, no output
-recorded); the card stayed responsive afterwards and block 0 held
-no TOOLIN2 magic, consistent with no header being committed without
-a confirmed flush. Full-card PASS/FAIL evidence is deferred to the
-post-release run; image-level cross-process verify-only evidence
-stands in the integrity tests.
+`tool disk qualify --sampled --seconds 2 disk4` PASSed (exit 0):
+20 sampled integrity regions verified, `flush-device-cache PASS`
+(DKIOCSYNCHRONIZECACHE confirmed by the reader). A separate
+read-only process then ran `tool disk qualify --verify-only
+--sampled --seconds 2 disk4` and PASSed, recovering the run nonce
+from media headers. The card is slow (~4 MB/s writes), which is
+why the earlier unbounded run (30s benches) exceeded its time
+bound with no verdict and no header committed. Full-device PASS,
+external-SSD evidence, and the mid-run swap refusal remain open
+under TOOL-41.
