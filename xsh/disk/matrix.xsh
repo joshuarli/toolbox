@@ -1,7 +1,7 @@
 ##! Paired native-vs-fio differential matrix (TOOL-64). Manual scenario
 ##! script, not part of make test: ../run xsh/disk/matrix.xsh [image]
 ##! Env overrides: FIO (default "fio"), MATRIX_PAIRS (default 5),
-##! MATRIX_SECONDS (default 3).
+##! MATRIX_SECONDS (default 3), MATRIX_DIRECT=1 for direct I/O.
 
 use diskio
 use workloads
@@ -32,26 +32,12 @@ proc median(values: List[Float]) -> Float {
   }
 }
 
-proc as_float(value: Any) -> Float {
-  match value.require(Float) {
-    Ok(f) => f,
-    Err(_) => {
-      match value.require(Int) {
-        Ok(i) => i.float(),
-        Err(_) => {
-          match value.require(Str) {
-            Ok(s) => s.parse_float() ?? 0.0,
-            Err(_) => 0.0,
-          }
-        }
-      }
-    }
-  }
-}
-
+type FioDirection = {iops: Float, io_bytes: Int}
+type FioJob = {error: Int, read: FioDirection, write: FioDirection}
+type FioOutput = {jobs: List[FioJob]}
 type RateRow = {iops: Float, mib_s: Float}
 
-proc fio_run(fio: Str, image: Path, name: Str, rw: Str, bs: Str, seconds: Int, mixed: Bool) -> RateRow {
+proc fio_run(fio: Str, image: Path, name: Str, rw: Str, bs: Str, seconds: Int, mixed: Bool) -> Result[RateRow, Error] {
   let out = image.parent / f"fio-{name}.json"
   var argv: List[Str] = [fio, f"--name={name}", f"--filename={image.display()}", "--ioengine=psync", "--iodepth=1", "--output-format=json", f"--output={out.display()}", "--eta=never", f"--rw={rw}", f"--bs={bs}", "--time_based=1", f"--runtime={seconds}"]
   if mixed {
@@ -60,53 +46,26 @@ proc fio_run(fio: Str, image: Path, name: Str, rw: Str, bs: Str, seconds: Int, m
   if (env.get("MATRIX_DIRECT") ?? "") == "1" {
     argv += ["--direct=1"]
   }
-  match try run.capture --text @argv {
-    Err(_) => RateRow(iops: 0.0, mib_s: 0.0),
-    Ok(_) => {
-      match out.read_text() ?? "" {
-        Err(_) => RateRow(iops: 0.0, mib_s: 0.0),
-        Ok(text) => {
-          let doc = json.decode(text) ?? {}
-          let root_map = doc.require(Map[Str, Any]) ?? {}
-          var total_iops = 0.0
-          var total_bytes = 0.0
-          match (root_map.get("jobs") ?? null).require(List[Any]) {
-            Err(_) => {}
-            Ok(jobs) => {
-              if !jobs.is_empty() {
-                let job = jobs[0].require(Map[Str, Any]) ?? {}
-                for direction in ["read", "write"] {
-                  let part = (job.get(direction) ?? null).require(Map[Str, Any]) ?? {}
-                  total_iops += as_float(part.get("iops") ?? null)
-                  total_bytes += as_float(part.get("io_bytes") ?? null)
-                }
-              }
-            }
-          }
-          RateRow(iops: total_iops, mib_s: total_bytes / seconds.float() / 1048576.0)
-        }
-      }
-    }
+  run @argv
+  let doc = json.decode(out.read_text()?)?.require(FioOutput)?
+  if doc.jobs.len() != 1 or doc.jobs[0].error != 0 {
+    fail "expected one successful fio job"
   }
+  let job = doc.jobs[0]
+  let total = job.read.io_bytes + job.write.io_bytes
+  Ok(RateRow(iops: job.read.iops + job.write.iops, mib_s: total.float() / seconds.float() / 1048576.0))
 }
 
-proc native_run(image: Path, workload: workloads.Workload, size: Int) -> RateRow {
-  match diskio.open_raw(image, writable: true, direct: (env.get("MATRIX_DIRECT") ?? "") == "1") {
-    Err(_) => RateRow(iops: 0.0, mib_s: 0.0),
-    Ok(h) => {
-      match workloads.execute(h, workload, size) {
-        Err(_) => {
-          let _ = diskio.close(h)
-          RateRow(iops: 0.0, mib_s: 0.0)
-        }
-        Ok(result) => {
-          let _ = diskio.close(h)
-          let bytes_done = result.read.bytes + result.write.bytes
-          RateRow(iops: result.read.iops + result.write.iops, mib_s: bytes_done.float() / (result.elapsed_ns.float() / 1000000000.0) / 1048576.0)
-        }
-      }
-    }
+proc native_run(image: Path, workload: workloads.Workload, size: Int) -> Result[RateRow, Error] {
+  let h = diskio.open_raw(image, writable: true, direct: (env.get("MATRIX_DIRECT") ?? "") == "1")?
+  let executed = workloads.execute(h, workload, size)
+  diskio.close(h)?
+  let result = executed?
+  if result.failure != null or result.errors != 0 {
+    fail "native workload failed"
   }
+  let bytes_done = result.read.bytes + result.write.bytes
+  Ok(RateRow(iops: result.read.iops + result.write.iops, mib_s: bytes_done.float() / (result.elapsed_ns.float() / 1000000000.0) / 1048576.0))
 }
 
 proc matrix_main() {
@@ -125,7 +84,7 @@ proc matrix_main() {
   let benchmarks = workloads.read_benchmarks(seconds) + workloads.write_benchmarks(seconds)
   print "# fio differential matrix (paired interleaved, median)"
   print f"# fio={fio} pairs={pairs} seconds={seconds} direct={(env.get("MATRIX_DIRECT") ?? "0")}"
-  print "| workload | native iops | fio iops | ratio | native MiB/s | fio MiB/s |"
+  print "| workload | native iops | fio iops | median paired ratio | native MiB/s | fio MiB/s |"
   print "|---|---|---|---|---|---|"
   for workload in benchmarks {
     var rw = "read"
@@ -152,20 +111,23 @@ proc matrix_main() {
     var fio_iops: List[Float] = []
     var native_mib: List[Float] = []
     var fio_mib: List[Float] = []
-    for _ in range(pairs) {
-      let n = native_run(image, workload, size)
+    var ratios: List[Float] = []
+    for pair in range(pairs) {
+      let n = native_run(image, workload, size)?
       native_iops += [n.iops]
       native_mib += [n.mib_s]
-      let f = fio_run(fio, image, workload.name, rw, bs, seconds, mixed)
+      let f = fio_run(fio, image, workload.name, rw, bs, seconds, mixed)?
+      if n.iops <= 0.0 or f.iops <= 0.0 or n.mib_s <= 0.0 or f.mib_s <= 0.0 {
+        fail f"empty sample for {workload.name}, pair {pair}"
+      }
+      ratios += [n.iops / f.iops]
+      eprint f"{workload.name} {pair} {n.iops} {f.iops}"
       fio_iops += [f.iops]
       fio_mib += [f.mib_s]
     }
     let n_med = median(native_iops)
     let f_med = median(fio_iops)
-    var ratio = 0.0
-    if f_med > 0.0 {
-      ratio = n_med / f_med
-    }
+    let ratio = median(ratios)
     print f"| {workload.name} | {n_med.format(precision: 1)} | {f_med.format(precision: 1)} | {ratio.format(precision: 3)} | {median(native_mib).format(precision: 2)} | {median(fio_mib).format(precision: 2)} |"
   }
 }

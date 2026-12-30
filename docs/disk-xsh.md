@@ -247,9 +247,8 @@ fio verification was never implemented.
 
 Landed since: typed flush outcomes (`Confirmed`/`Unsupported`/
 `Failed`) across integrity, qualify, and shred, with unsupported or
-failed flushes failing distinctly; integrity format v2 (512-byte
-extent headers with a fresh 32-byte per-run nonce, offset+nonce-bound
-crc32c-chained keystream payloads, header committed only after a
+failed flushes failing distinctly; integrity format v2 (one logical sector per header with a fresh
+32-byte per-run nonce, position-dependent payloads, header committed only after a
 confirmed data flush, mixed-run refusal) with counterfeit-capacity,
 stale, aliased, ignored-write, truncated-media, and corruption
 negative controls; verify-only recovering identity from media over
@@ -258,7 +257,7 @@ decoder (header crc over 44 bytes, data crc with fio's unfinalized
 crc32c) validated against fixtures generated independently with a
 from-source fio 3.42 build.
 
-Those gates have now passed with recorded evidence (2026-12-30):
+Historical evidence for the previous payload format (2026-12-30):
 xsh#1823 merged and released (release-72cf45b2 pinned), diskio
 adopted positioned I/O and DKIOC-confirmed flush, and sampled
 qualification PASSed on the expendable SD card below, including
@@ -266,14 +265,31 @@ qualification PASSed on the expendable SD card below, including
 verify-only PASS. Qualification evidence is sampled-scope on one
 SD card; a full-device PASS is not yet recorded.
 
+### Integrity acceptance (TOOL-69)
+
+The v2 header retains its 96-byte record and CRC. The payload identifier
+at byte 20 is now 3. The run nonce seeds ChaCha20, the absolute transfer
+offset selects the stream, and the block counter advances every 64 bytes.
+The seed is public. This pattern detects misplaced data and provides no
+authentication. The old identifier 2 is refused because its repeating
+tiles cannot distinguish sector aliases. Legacy fio CRC32C images remain
+readable as a separate format.
+
+The worker revalidates the attachment before each extent in both passes.
+All writes precede readback so later writes cannot invalidate an earlier
+result. The sampled planner includes the final logical sector.
+`make disk-integrity` exercises the launcher, confirmation, worker,
+exit status and JSON verdicts against disposable images. The test stages
+the production modules with an image inventory in place of the OS backend.
+Physical persistence after power removal remains a separate TOOL-41 check.
+
 ### TOOL-64 fio differential matrix (2026-12-29)
 
 Paired interleaved runs (5 pairs/workload, median) of the native
 workload engine vs a from-source fio 3.42 oracle, same 512 MiB image
 file, `psync`/`iodepth=1`, 3s per run, macOS arm64, buffered (no
-direct) because the pinned runtime rejects the `direct` flag on
-macOS regular files (F_NOCACHE mapping landed upstream in
-laputa-systems/xsh#1823, pending release). Runner:
+direct) with the older runtime that preceded the macOS F_NOCACHE
+support in laputa-systems/xsh#1823. Runner
 `xsh/disk/matrix.xsh` (manual scenario, not in `make test`).
 
 | workload | native iops | fio iops | ratio | native MiB/s | fio MiB/s |
@@ -284,11 +300,34 @@ laputa-systems/xsh#1823, pending release). Runner:
 | rand-write-4k | 58589.9 | 46471.8 | 1.261 | 228.87 | 181.59 |
 | rand-70r30w-4k | 78197.2 | 46084.6 | 1.697 | 305.46 | 180.08 |
 
-These are page-cache numbers on a regular file: they prove the
-native engine's per-op overhead is at or below fio's on this host
-(all medians ≥90% of fio, in fact ≥110%), not device throughput.
-Device-direct parity (Linux, or macOS after the upstream release)
-remains to be recorded; do not quote these rates as device rates.
+These buffered results describe a regular file using the page cache.
+
+### Direct I/O on macOS arm64 (TOOL-69)
+
+XSH `72cf45b2` maps direct I/O to F_NOCACHE. The direct comparison
+with fio 3.42 used a disposable 512 MiB regular file, five interleaved
+three-second pairs per workload, psync and queue depth one. The table
+shows the median and range of paired native/fio IOPS ratios on a busy
+host. Sequential reads were consistently slower. Write measurements
+varied widely. These measurements establish neither physical-device
+throughput nor general performance parity.
+
+| Workload | Median | Range |
+|---|---:|---:|
+| Sequential read, 1 MiB | 0.624 | 0.588–0.697 |
+| Random read, 4 KiB | 0.888 | 0.778–0.972 |
+| Sequential write, 1 MiB | 1.205 | 0.543–1.531 |
+| Random write, 4 KiB | 0.874 | 0.270–0.888 |
+| Random 70/30, 4 KiB | 0.862 | 0.814–0.983 |
+
+To reproduce, use the XSH path printed by
+`bootstrap/xsh-products .work/tmp/products.json` and put fio 3.42 on
+PATH. Run the following from the checkout with a new disposable path.
+The matrix overwrites the image.
+
+```sh
+MATRIX_DIRECT=1 "$XSH" xsh/disk/matrix.xsh -- .work/tmp/direct.img
+```
 
 ### Requalification gate summary (2026-12-29)
 
@@ -310,7 +349,7 @@ release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2, diskio adopted it
 full local suites pass on the new runtime (make lint; make test:
 89 movies + 3 bench + 73x6 disk).
 
-Expendable SD card (/dev/disk4, 1.99 GB, Built-in SDXC Reader):
+Previous payload format only. Expendable SD card (/dev/disk4, 1.99 GB, Built-in SDXC Reader):
 `tool disk qualify --sampled --seconds 2 disk4` PASSed (exit 0):
 20 sampled integrity regions verified, `flush-device-cache PASS`
 (DKIOCSYNCHRONIZECACHE confirmed by the reader). A separate
